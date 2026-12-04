@@ -17,8 +17,8 @@ p{color:#94a3b8;margin:6px 0 20px}
 .status.on{color:#facc15}
 .status.off{color:#94a3b8}
 button{width:100%;padding:16px;border:0;border-radius:14px;font-size:18px;font-weight:bold;cursor:pointer;margin-top:10px}
-.on-btn{background:#eab308;color:#111}
-.off-btn{background:#334155;color:#fff}
+.toggle.off{background:#18a558;color:#fff}
+.toggle.on{background:#b73535;color:#fff}
 .conn{font-size:13px;color:#94a3b8;margin-top:18px}
 code{background:#0f172a;padding:2px 6px;border-radius:6px}
 </style>
@@ -29,8 +29,7 @@ code{background:#0f172a;padding:2px 6px;border-radius:6px}
   <p>Controle de qualquer lugar do mundo via MQTT</p>
   <div id="lamp" class="lamp">💡</div>
   <div id="status" class="status off">LED desligado</div>
-  <button class="on-btn" onclick="setLed('ON')">Ligar LED</button>
-  <button class="off-btn" onclick="setLed('OFF')">Desligar LED</button>
+  <button id="toggleBtn" class="toggle off" onclick="toggleLed()">⏻ Ligar LED</button>
   <div id="conn" class="conn">Conectando ao broker...</div>
   <p style="font-size:12px">Tópico: <code>fabioufmabacabal-rgb/led</code><br>Broker: <code>broker.hivemq.com</code></p>
 </div>
@@ -52,17 +51,26 @@ client.on("message", (topic, message) => {
   if (topic === TOPIC) updateUI(message.toString());
 });
 
+let ledOn = false;
+function toggleLed() {
+  setLed(ledOn ? "OFF" : "ON");
+}
 function setLed(state) {
+  ledOn = state === "ON";
   client.publish(TOPIC, state, { retain: true });
   updateUI(state);
 }
 
 function updateUI(state) {
   const on = state === "ON";
+  ledOn = on;
   document.getElementById("lamp").className = "lamp" + (on ? " on" : "");
   const el = document.getElementById("status");
   el.textContent = on ? "LED ligado" : "LED desligado";
   el.className = "status " + (on ? "on" : "off");
+  const btn = document.getElementById("toggleBtn");
+  btn.textContent = on ? "⏻ Desligar LED" : "⏻ Ligar LED";
+  btn.className = "toggle " + (on ? "on" : "off");
 }
 </script>
 </body>
