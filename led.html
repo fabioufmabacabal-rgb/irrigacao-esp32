@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LED ESP32 • Controle de qualquer lugar</title>
+<script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:Arial,sans-serif;background:#0f172a;color:#e2e8f0;text-align:center;padding:24px 16px}
+.card{max-width:480px;margin:auto;background:#1e293b;border-radius:20px;padding:28px 22px;box-shadow:0 10px 30px #00000055}
+h1{margin:0 0 6px;font-size:26px}
+p{color:#94a3b8;margin:6px 0 20px}
+.lamp{font-size:72px;margin:10px 0}
+.lamp.on{filter:drop-shadow(0 0 22px #facc15)}
+.status{font-size:18px;font-weight:bold;margin-bottom:20px}
+.status.on{color:#facc15}
+.status.off{color:#94a3b8}
+button{width:100%;padding:16px;border:0;border-radius:14px;font-size:18px;font-weight:bold;cursor:pointer;margin-top:10px}
+.on-btn{background:#eab308;color:#111}
+.off-btn{background:#334155;color:#fff}
+.conn{font-size:13px;color:#94a3b8;margin-top:18px}
+code{background:#0f172a;padding:2px 6px;border-radius:6px}
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>💡 LED ESP32</h1>
+  <p>Controle de qualquer lugar do mundo via MQTT</p>
+  <div id="lamp" class="lamp">💡</div>
+  <div id="status" class="status off">LED desligado</div>
+  <button class="on-btn" onclick="setLed('ON')">Ligar LED</button>
+  <button class="off-btn" onclick="setLed('OFF')">Desligar LED</button>
+  <div id="conn" class="conn">Conectando ao broker...</div>
+  <p style="font-size:12px">Tópico: <code>fabioufmabacabal-rgb/led</code><br>Broker: <code>broker.hivemq.com</code></p>
+</div>
+
+<script>
+const TOPIC = "fabioufmabacabal-rgb/led";
+const client = mqtt.connect("wss://broker.hivemq.com:8884/mqtt");
+
+client.on("connect", () => {
+  document.getElementById("conn").textContent = "Conectado ao broker ✅";
+  client.subscribe(TOPIC);
+});
+
+client.on("error", () => {
+  document.getElementById("conn").textContent = "Erro de conexão. Verifique a internet e recarregue a página.";
+});
+
+client.on("message", (topic, message) => {
+  if (topic === TOPIC) updateUI(message.toString());
+});
+
+function setLed(state) {
+  client.publish(TOPIC, state, { retain: true });
+  updateUI(state);
+}
+
+function updateUI(state) {
+  const on = state === "ON";
+  document.getElementById("lamp").className = "lamp" + (on ? " on" : "");
+  const el = document.getElementById("status");
+  el.textContent = on ? "LED ligado" : "LED desligado";
+  el.className = "status " + (on ? "on" : "off");
+}
+</script>
+</body>
+</html>
