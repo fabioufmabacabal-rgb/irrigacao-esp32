@@ -27,7 +27,9 @@ code{background:#0f172a;padding:2px 6px;border-radius:6px}
 .timer p{margin:0 0 16px;font-size:14px;line-height:1.45}
 .form-row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 label{font-size:13px;font-weight:bold;color:#cbd5e1}
-select,input[type=time]{width:100%;margin-top:6px;padding:12px;border:1px solid #475569;border-radius:10px;background:#0f172a;color:#e2e8f0;font-size:16px}
+input[type=time]{width:100%;margin-top:6px;padding:12px;border:1px solid #475569;border-radius:10px;background:#0f172a;color:#e2e8f0;font-size:16px}
+.time-on{color:#4ade80}
+.time-off{color:#f87171}
 .days{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-top:8px}
 .days label{padding:9px 2px;border:1px solid #475569;border-radius:10px;text-align:center;cursor:pointer;background:#0f172a}
 .days input{display:block;margin:0 auto 5px;accent-color:#18a558}
@@ -59,17 +61,14 @@ select,input[type=time]{width:100%;margin-top:6px;padding:12px;border:1px solid 
 
   <section class="timer" aria-labelledby="timerTitle">
     <h2 id="timerTitle">⏰ Temporizador semanal</h2>
-    <p>Programe os dias e horários para ligar ou desligar. Depois de salvar, a programação fica guardada no ESP32 e funciona mesmo com esta página fechada.</p>
+    <p>Informe a hora de ligar, a hora de desligar e os dias. Depois de salvar, a programação fica guardada no ESP32 e funciona mesmo com esta página fechada.</p>
 
     <div class="form-row">
-      <label>Ação
-        <select id="scheduleAction">
-          <option value="ON">Ligar LED</option>
-          <option value="OFF">Desligar LED</option>
-        </select>
+      <label><span class="time-on">Hora de ligar</span>
+        <input id="scheduleOnTime" type="time" value="18:00">
       </label>
-      <label>Horário
-        <input id="scheduleTime" type="time" value="18:00">
+      <label><span class="time-off">Hora de desligar</span>
+        <input id="scheduleOffTime" type="time" value="22:00">
       </label>
     </div>
 
@@ -179,13 +178,18 @@ function selectDays(days) {
   });
 }
 function addSchedule() {
-  const action = document.getElementById("scheduleAction").value;
-  const time = document.getElementById("scheduleTime").value;
+  const onTime = document.getElementById("scheduleOnTime").value;
+  const offTime = document.getElementById("scheduleOffTime").value;
   const days = Array.from(document.querySelectorAll("#scheduleDays input:checked"))
     .map(input => Number(input.value));
+  const timePattern = /^([01]\d|2[0-3]):[0-5]\d$/;
 
-  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) {
-    setScheduleStatus("Escolha um horário válido.", "warn");
+  if (!timePattern.test(onTime) || !timePattern.test(offTime)) {
+    setScheduleStatus("Informe a hora de ligar e a hora de desligar.", "warn");
+    return;
+  }
+  if (onTime === offTime) {
+    setScheduleStatus("A hora de ligar e a hora de desligar precisam ser diferentes.", "warn");
     return;
   }
   if (!days.length) {
@@ -193,28 +197,45 @@ function addSchedule() {
     return;
   }
 
-  let added = 0;
+  const candidates = [];
   days.forEach(day => {
-    const exists = schedules.some(item => item.day === day && item.time === time && item.action === action);
-    if (!exists && schedules.length < MAX_SCHEDULES) {
-      schedules.push({ day, time, action });
-      added++;
-    }
+    candidates.push({ day, time: onTime, action: "ON" });
+    candidates.push({ day, time: offTime, action: "OFF" });
   });
-  sortSchedules();
-  renderSchedules();
+  const newEntries = candidates.filter(candidate =>
+    !schedules.some(item =>
+      item.day === candidate.day &&
+      item.time === candidate.time &&
+      item.action === candidate.action
+    )
+  );
+  const duplicates = candidates.length - newEntries.length;
 
-  if (!added) {
+  if (!newEntries.length) {
+    setScheduleStatus("Esses horários de ligar e desligar já estão na lista.", "warn");
+    return;
+  }
+  if (schedules.length + newEntries.length > MAX_SCHEDULES) {
+    const free = MAX_SCHEDULES - schedules.length;
     setScheduleStatus(
-      schedules.length >= MAX_SCHEDULES
-        ? "Limite de 28 programações atingido."
-        : "Essa programação já está na lista.",
+      "Não cabe tudo: são necessários " + newEntries.length +
+      " espaços e só há " + free + " livre(s), no limite de 28 horários. Exclua algum horário e tente de novo.",
       "warn"
     );
     return;
   }
+
+  schedules.push(...newEntries);
+  sortSchedules();
+  renderSchedules();
   scheduleDirty = true;
-  setScheduleStatus("Programação adicionada. Toque em “Salvar programação” para enviar ao ESP32.", "warn");
+  setScheduleStatus(
+    duplicates
+      ? "Adicionei " + newEntries.length + " horário(s); " + duplicates +
+        " já estava(m) na lista e não foi(ram) duplicado(s). Toque em “Salvar programação” para enviar ao ESP32."
+      : "Horários de ligar e desligar adicionados. Toque em “Salvar programação” para enviar ao ESP32.",
+    "warn"
+  );
 }
 function removeSchedule(index) {
   schedules.splice(index, 1);
