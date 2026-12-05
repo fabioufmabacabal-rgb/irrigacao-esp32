@@ -3,148 +3,174 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>LED ESP32 • Controle de qualquer lugar</title>
+<title>Controle inteligente ESP32 • Temporizador semanal</title>
 <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
 <style>
 *{box-sizing:border-box}
-body{margin:0;font-family:Arial,sans-serif;background:#0f172a;color:#e2e8f0;text-align:center;padding:24px 16px}
-.card{max-width:560px;margin:auto;background:#1e293b;border-radius:20px;padding:28px 22px;box-shadow:0 10px 30px #00000055}
-h1{margin:0 0 6px;font-size:26px}
-h2{margin:0 0 6px;font-size:21px;text-align:left}
-p{color:#94a3b8;margin:6px 0 20px}
-.lamp{font-size:72px;margin:10px 0}
-.lamp.on{filter:drop-shadow(0 0 22px #facc15)}
-.status{font-size:18px;font-weight:bold;margin-bottom:20px}
-.status.on{color:#facc15}
-.status.off{color:#94a3b8}
-button{width:100%;padding:16px;border:0;border-radius:14px;font-size:18px;font-weight:bold;cursor:pointer;margin-top:10px}
+:root{color-scheme:dark;--bg:#07111f;--panel:#101d2e;--panel2:#0b1728;--line:#24364d;--text:#f1f5f9;--muted:#9fb0c3;--green:#16a34a;--green2:#22c55e;--red:#dc2626;--blue:#2563eb;--amber:#facc15}
+body{margin:0;font-family:Inter,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;background:radial-gradient(circle at top left,#123524 0,transparent 34rem),radial-gradient(circle at top right,#12315e 0,transparent 32rem),var(--bg);color:var(--text);padding:28px 16px 40px}
+.shell{max-width:980px;margin:auto}
+.hero{display:flex;justify-content:space-between;gap:20px;align-items:flex-end;margin:8px 2px 22px}
+.eyebrow{display:inline-flex;align-items:center;gap:8px;padding:7px 11px;border:1px solid #24543d;background:#0d2b1d;color:#86efac;border-radius:999px;font-size:12px;font-weight:800;letter-spacing:.08em;text-transform:uppercase}
+h1{margin:14px 0 8px;font-size:clamp(32px,6vw,52px);line-height:1.02;letter-spacing:-.035em}
+.subtitle{margin:0;color:var(--muted);font-size:17px;line-height:1.55;max-width:680px}
+.hero-note{color:#cbd5e1;background:#ffffff10;border:1px solid var(--line);border-radius:16px;padding:14px 16px;min-width:210px;line-height:1.45}
+.hero-note strong{display:block;color:#fff;margin-bottom:3px}
+.card{background:linear-gradient(180deg,#122238,#0d1a2b);border:1px solid var(--line);border-radius:24px;padding:24px;box-shadow:0 24px 60px #0008}
+.control-card{display:grid;grid-template-columns:1fr 320px;gap:24px;align-items:center}
+.device{display:flex;gap:18px;align-items:center}
+.lamp{width:92px;height:92px;flex:0 0 92px;display:grid;place-items:center;font-size:54px;background:#0a1626;border:1px solid var(--line);border-radius:24px;filter:grayscale(.35);transition:.25s}
+.lamp.on{filter:none;border-color:#854d0e;background:#2a2107;box-shadow:0 0 34px #facc1544}
+.device-label{color:var(--muted);font-size:13px;font-weight:800;letter-spacing:.08em;text-transform:uppercase}
+.status{font-size:30px;font-weight:850;letter-spacing:-.02em;margin:5px 0}
+.status.on{color:var(--amber)}
+.status.off{color:#e2e8f0}
+.device-help{color:var(--muted);line-height:1.45;margin:0}
+button{width:100%;padding:16px;border:0;border-radius:14px;font-size:17px;font-weight:800;cursor:pointer;margin-top:10px;transition:transform .15s,filter .15s,background .15s}
+button:hover:not(:disabled){filter:brightness(1.08);transform:translateY(-1px)}
+button:focus-visible,input:focus-visible{outline:3px solid #38bdf8;outline-offset:2px}
 button:disabled{opacity:.55;cursor:not-allowed}
-.toggle.off{background:#18a558;color:#fff}
-.toggle.on{background:#b73535;color:#fff}
-.conn{font-size:13px;color:#94a3b8;margin-top:18px}
-code{background:#0f172a;padding:2px 6px;border-radius:6px}
-.timer{margin-top:26px;padding-top:22px;border-top:1px solid #334155;text-align:left}
-.timer p{margin:0 0 16px;font-size:14px;line-height:1.45}
-.form-row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-label{font-size:13px;font-weight:bold;color:#cbd5e1}
-input[type=time]{width:100%;margin-top:6px;padding:12px;border:1px solid #475569;border-radius:10px;background:#0f172a;color:#e2e8f0;font-size:16px}
+.toggle{margin:0;padding:20px;font-size:19px;box-shadow:0 14px 30px #0006}
+.toggle.off{background:linear-gradient(135deg,var(--green2),var(--green));color:#fff}
+.toggle.on{background:linear-gradient(135deg,#ef4444,var(--red));color:#fff}
+.conn{display:flex;align-items:center;justify-content:center;gap:8px;font-size:13px;color:var(--muted);margin-top:12px;text-align:center}
+.conn::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--amber);box-shadow:0 0 0 4px #facc1522}
+.timer{margin-top:24px}
+.timer-head{display:flex;justify-content:space-between;gap:18px;align-items:flex-start}
+h2{margin:0;font-size:28px;letter-spacing:-.025em}
+.timer-head p{color:var(--muted);margin:8px 0 0;line-height:1.55;max-width:700px}
+.chips{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.chip{padding:8px 11px;border-radius:999px;background:#0b1728;border:1px solid var(--line);color:#cbd5e1;font-size:12px;font-weight:750;white-space:nowrap}
+.week{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:20px}
+.day-card{background:var(--panel2);border:1px solid var(--line);border-radius:18px;padding:17px}
+.day-card:last-child{grid-column:1/-1}
+.day-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.day-head h3{margin:0;font-size:19px}
+.day-count{font-size:12px;color:var(--muted);background:#ffffff0d;border:1px solid var(--line);padding:5px 8px;border-radius:999px;white-space:nowrap}
+.period{display:grid;grid-template-columns:1fr 1fr auto;gap:10px;align-items:end;margin-top:12px;padding:12px;background:#122238;border:1px solid var(--line);border-radius:14px}
+label{font-size:13px;font-weight:800;color:#cbd5e1}
+input[type=time]{width:100%;margin-top:6px;padding:11px;border:1px solid #3b526e;border-radius:10px;background:#07111f;color:var(--text);font-size:16px}
 .time-on{color:#4ade80}
 .time-off{color:#f87171}
-.days{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-top:8px}
-.days label{padding:9px 2px;border:1px solid #475569;border-radius:10px;text-align:center;cursor:pointer;background:#0f172a}
-.days input{display:block;margin:0 auto 5px;accent-color:#18a558}
-.shortcuts{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
-.shortcuts button{width:auto;margin:0;padding:8px 12px;border-radius:999px;background:#334155;color:#e2e8f0;font-size:13px}
-.add{background:#2563eb;color:#fff}
-.save{background:#18a558;color:#fff}
-.schedule-list{list-style:none;padding:0;margin:16px 0 0}
-.schedule-list li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px;margin-top:8px;background:#0f172a;border:1px solid #334155;border-radius:12px}
-.schedule-list .when{font-weight:bold}
-.schedule-list .action-on{color:#4ade80}
-.schedule-list .action-off{color:#f87171}
-.schedule-list button{width:auto;margin:0;padding:8px 12px;background:#7f1d1d;color:#fff;font-size:13px;border-radius:9px}
-.empty{color:#94a3b8;font-size:14px;padding:14px;border:1px dashed #475569;border-radius:12px;margin-top:16px;text-align:center}
-.schedule-status{font-size:13px;color:#94a3b8;margin-top:12px;line-height:1.45}
+.delete-period{width:auto;margin:0;padding:11px 12px;background:#7f1d1d;color:#fff;font-size:13px;border-radius:10px}
+.add-day{background:#1d4ed8;color:#fff;padding:12px;font-size:15px}
+.add-day:disabled{background:#24364d;color:#94a3b8}
+.empty{color:var(--muted);font-size:14px;padding:16px;border:1px dashed #36506e;border-radius:12px;margin-top:12px;text-align:center;background:#ffffff06}
+.save{position:sticky;bottom:14px;background:linear-gradient(135deg,var(--green2),var(--green));color:#fff;padding:18px;font-size:18px;box-shadow:0 16px 34px #0009;z-index:2}
+.schedule-status{font-size:14px;color:var(--muted);margin-top:12px;line-height:1.5;text-align:center}
 .schedule-status.ok{color:#4ade80}
-.schedule-status.warn{color:#facc15}
-@media(max-width:480px){.form-row{grid-template-columns:1fr}.days{grid-template-columns:repeat(4,1fr)}}
+.schedule-status.warn{color:var(--amber)}
+.footer{color:#72869c;font-size:13px;text-align:center;margin:20px 0 0;line-height:1.5}
+@media(max-width:760px){body{padding:18px 12px 30px}.hero{display:block}.hero-note{margin-top:18px}.control-card{grid-template-columns:1fr}.week{grid-template-columns:1fr}.day-card:last-child{grid-column:auto}.timer-head{display:block}.chips{justify-content:flex-start;margin-top:14px}.card{padding:19px;border-radius:20px}}
+@media(max-width:480px){.device{align-items:flex-start}.lamp{width:72px;height:72px;flex-basis:72px;font-size:42px}.status{font-size:25px}.period{grid-template-columns:1fr 1fr}.delete-period{grid-column:1/-1;width:100%}}
 </style>
 </head>
 <body>
-<div class="card">
-  <h1>💡 LED ESP32</h1>
-  <p>Controle de qualquer lugar do mundo via MQTT</p>
-  <div id="lamp" class="lamp">💡</div>
-  <div id="status" class="status off">LED desligado</div>
-  <button id="toggleBtn" class="toggle off" onclick="toggleLed()">⏻ Ligar LED</button>
-  <div id="conn" class="conn">Conectando ao broker...</div>
-
-  <section class="timer" aria-labelledby="timerTitle">
-    <h2 id="timerTitle">⏰ Temporizador semanal</h2>
-    <p>Informe a hora de ligar, a hora de desligar e os dias. Depois de salvar, a programação fica guardada no ESP32 e funciona mesmo com esta página fechada.</p>
-
-    <div class="form-row">
-      <label><span class="time-on">Hora de ligar</span>
-        <input id="scheduleOnTime" type="time" value="18:00">
-      </label>
-      <label><span class="time-off">Hora de desligar</span>
-        <input id="scheduleOffTime" type="time" value="22:00">
-      </label>
+<main class="shell">
+  <header class="hero">
+    <div>
+      <span class="eyebrow">● Controle inteligente</span>
+      <h1>Automação simples,<br>do seu jeito.</h1>
+      <p class="subtitle">Ligue, desligue e programe horários para cargas como irrigação, iluminação ou alimentador — cada dia da semana do seu jeito.</p>
     </div>
+    <div class="hero-note"><strong>Programação na placa</strong>Depois de salvar, os horários continuam funcionando mesmo com esta página fechada.</div>
+  </header>
 
-    <label style="display:block;margin-top:16px">Dias da semana</label>
-    <div class="days" id="scheduleDays">
-      <label><input type="checkbox" value="1">Seg</label>
-      <label><input type="checkbox" value="2">Ter</label>
-      <label><input type="checkbox" value="3">Qua</label>
-      <label><input type="checkbox" value="4">Qui</label>
-      <label><input type="checkbox" value="5">Sex</label>
-      <label><input type="checkbox" value="6">Sáb</label>
-      <label><input type="checkbox" value="0">Dom</label>
+  <section class="card control-card" aria-label="Controle manual">
+    <div class="device">
+      <div id="lamp" class="lamp" aria-hidden="true">💡</div>
+      <div>
+        <div class="device-label">Carga controlada</div>
+        <div id="status" class="status off">Carga desligada</div>
+        <p class="device-help">Use o botão para ligar ou desligar agora, sem alterar a programação semanal.</p>
+      </div>
     </div>
-    <div class="shortcuts">
-      <button type="button" onclick="selectDays([1,2,3,4,5,6,0])">Todos os dias</button>
-      <button type="button" onclick="selectDays([1,2,3,4,5])">Seg a sex</button>
-      <button type="button" onclick="selectDays([6,0])">Fim de semana</button>
-      <button type="button" onclick="selectDays([])">Limpar dias</button>
+    <div>
+      <button id="toggleBtn" class="toggle off" onclick="toggleLed()">⏻ Ligar agora</button>
+      <div id="conn" class="conn">Conectando...</div>
     </div>
-
-    <button class="add" type="button" onclick="addSchedule()">＋ Adicionar programação</button>
-    <div id="scheduleList"></div>
-    <button id="saveScheduleBtn" class="save" type="button" onclick="saveSchedule()">Salvar programação</button>
-    <div id="scheduleStatus" class="schedule-status">Carregando programação salva...</div>
   </section>
 
-  <p style="font-size:12px;margin-top:22px">Tópico: <code>fabioufmabacabal-rgb/led</code><br>Broker: <code>broker.hivemq.com</code></p>
-</div>
+  <section class="card timer" aria-labelledby="timerTitle">
+    <div class="timer-head">
+      <div>
+        <h2 id="timerTitle">Temporizador semanal</h2>
+        <p>Edite cada dia separadamente e adicione vários períodos no mesmo dia — por exemplo, 06:00–08:00 e 18:00–22:00. Se a hora de desligar for antes da hora de ligar, ele desliga no dia seguinte.</p>
+      </div>
+      <div class="chips" aria-label="Resumo do temporizador">
+        <span class="chip">7 dias editáveis</span>
+        <span class="chip">Até 4 horários/dia</span>
+        <span class="chip">Salva na placa</span>
+      </div>
+    </div>
+
+    <div id="weekSchedule" class="week"></div>
+    <button id="saveScheduleBtn" class="save" type="button" onclick="saveSchedule()">Salvar programação</button>
+    <div id="scheduleStatus" class="schedule-status" role="status" aria-live="polite">Carregando programação salva...</div>
+  </section>
+
+  <p class="footer">Controle remoto e programação semanal em uma única página.</p>
+</main>
 
 <script>
 const TOPIC = "fabioufmabacabal-rgb/led";
 const SCHEDULE_TOPIC = "fabioufmabacabal-rgb/led/horarios";
-const MAX_SCHEDULES = 28; // Formato: dia|HH:MM|ON ou dia|HH:MM|OFF, separados por ;
+const MAX_PERIODS_PER_DAY = 4;
+const MAX_SCHEDULES = 56; // 4 períodos/dia x 7 dias x ligar/desligar. Formato: dia|HH:MM|ON ou dia|HH:MM|OFF, separados por ;
+const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
 const DAY_NAMES = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
 const DAY_ORDER = {1:0, 2:1, 3:2, 4:3, 5:4, 6:5, 0:6};
 let ledOn = false;
-let schedules = [];
+let periodsByDay = {0: [], 1: [], 2: [], 3: [], 4: [], 5: [], 6: []};
+let scheduleLoadTimer = null;
 let scheduleDirty = false;
 let scheduleLoaded = false;
 
 const client = mqtt.connect("wss://broker.hivemq.com:8884/mqtt", { keepalive: 60 });
 
 client.on("connect", () => {
-  document.getElementById("conn").textContent = "Conectado ao broker ✅";
+  document.getElementById("conn").textContent = "Conectado e pronto para uso";
   client.subscribe([TOPIC, SCHEDULE_TOPIC], { qos: 1 });
   if (!scheduleLoaded) {
     setScheduleStatus("Conectado. Carregando programação salva...", "");
+    clearTimeout(scheduleLoadTimer);
+    scheduleLoadTimer = setTimeout(() => {
+      if (!scheduleLoaded && !scheduleDirty) {
+        scheduleLoaded = true;
+        setScheduleStatus("Conectado. Nenhuma programação salva ainda; monte os dias e toque em “Salvar programação”.", "");
+      }
+    }, 3500);
   }
 });
 client.on("reconnect", () => {
-  document.getElementById("conn").textContent = "Reconectando ao broker...";
+  document.getElementById("conn").textContent = "Reconectando...";
 });
 client.on("offline", () => {
-  document.getElementById("conn").textContent = "Sem conexão com o broker.";
+  document.getElementById("conn").textContent = "Sem conexão no momento.";
 });
 client.on("error", () => {
-  document.getElementById("conn").textContent = "Erro de conexão. Verifique a internet e recarregue a página.";
+  document.getElementById("conn").textContent = "Não foi possível conectar. Verifique a internet e recarregue a página.";
 });
 client.on("message", (topic, message) => {
   const payload = message.toString();
   if (topic === TOPIC) {
     if (payload === "ON" || payload === "OFF") updateUI(payload);
   } else if (topic === SCHEDULE_TOPIC) {
-    if (scheduleDirty && payload !== serializeSchedules()) {
+    if (scheduleDirty && payload !== serializePeriods()) {
       setScheduleStatus("Há alterações nesta página ainda não salvas. Toque em “Salvar programação” para enviá-las.", "warn");
       return;
     }
-    schedules = parseSchedules(payload);
+    clearTimeout(scheduleLoadTimer);
+    periodsByDay = parseSchedules(payload);
     scheduleLoaded = true;
     scheduleDirty = false;
-    renderSchedules();
+    renderWeek();
+    const total = countPeriods();
     setScheduleStatus(
-      schedules.length
-        ? "Programação carregada do broker. A placa recebe quando estiver online."
+      total
+        ? "Programação carregada e distribuída nos dias. A placa recebe quando estiver online."
         : "Nenhuma programação salva ainda.",
-      schedules.length ? "ok" : ""
+      total ? "ok" : ""
     );
   }
 });
@@ -154,7 +180,7 @@ function toggleLed() {
 }
 function setLed(state) {
   if (!client.connected) {
-    document.getElementById("conn").textContent = "Aguarde conectar ao broker para enviar o comando.";
+    document.getElementById("conn").textContent = "Aguarde a conexão para enviar o comando.";
     return;
   }
   client.publish(TOPIC, state, { retain: true, qos: 1 });
@@ -165,157 +191,254 @@ function updateUI(state) {
   ledOn = on;
   document.getElementById("lamp").className = "lamp" + (on ? " on" : "");
   const el = document.getElementById("status");
-  el.textContent = on ? "LED ligado" : "LED desligado";
+  el.textContent = on ? "Carga ligada" : "Carga desligada";
   el.className = "status " + (on ? "on" : "off");
   const btn = document.getElementById("toggleBtn");
-  btn.textContent = on ? "⏻ Desligar LED" : "⏻ Ligar LED";
+  btn.textContent = on ? "⏻ Desligar agora" : "⏻ Ligar agora";
   btn.className = "toggle " + (on ? "on" : "off");
 }
 
-function selectDays(days) {
-  document.querySelectorAll("#scheduleDays input").forEach(input => {
-    input.checked = days.includes(Number(input.value));
+function emptyWeek() {
+  return {0: [], 1: [], 2: [], 3: [], 4: [], 5: [], 6: []};
+}
+function countPeriods() {
+  return Object.values(periodsByDay).reduce((total, periods) => total + periods.length, 0);
+}
+function markScheduleDirty(message) {
+  scheduleDirty = true;
+  setScheduleStatus(message || "Alterações ainda não salvas. Toque em “Salvar programação” para enviar ao ESP32.", "warn");
+}
+function addPeriod(day) {
+  if (periodsByDay[day].length >= MAX_PERIODS_PER_DAY) {
+    setScheduleStatus(DAY_NAMES[day] + " já tem o limite de " + MAX_PERIODS_PER_DAY + " períodos. Exclua um para adicionar outro.", "warn");
+    return;
+  }
+  periodsByDay[day].push({ on: "", off: "" });
+  renderWeek();
+  markScheduleDirty("Novo horário em " + DAY_NAMES[day] + ". Preencha ligar e desligar e toque em “Salvar programação”.");
+  const inputs = document.querySelectorAll('[data-day="' + day + '"] input[type="time"]');
+  if (inputs.length) inputs[inputs.length - 2].focus();
+}
+function removePeriod(day, index) {
+  periodsByDay[day].splice(index, 1);
+  renderWeek();
+  markScheduleDirty("Horário excluído de " + DAY_NAMES[day] + ". Toque em “Salvar programação” para confirmar.");
+}
+function updatePeriod(day, index, field, value) {
+  periodsByDay[day][index][field] = value;
+  markScheduleDirty();
+}
+function renderWeek() {
+  const container = document.getElementById("weekSchedule");
+  container.replaceChildren();
+  [1, 2, 3, 4, 5, 6, 0].forEach(day => {
+    const periods = periodsByDay[day] || [];
+    const card = document.createElement("div");
+    card.className = "day-card";
+    card.dataset.day = day;
+
+    const head = document.createElement("div");
+    head.className = "day-head";
+    const title = document.createElement("h3");
+    title.textContent = DAY_NAMES[day];
+    const count = document.createElement("span");
+    count.className = "day-count";
+    count.textContent = periods.length + " de " + MAX_PERIODS_PER_DAY + " horários";
+    head.append(title, count);
+    card.appendChild(head);
+
+    if (!periods.length) {
+      const empty = document.createElement("div");
+      empty.className = "empty";
+      empty.textContent = "Nenhum horário neste dia.";
+      card.appendChild(empty);
+    }
+
+    periods.forEach((period, index) => {
+      const row = document.createElement("div");
+      row.className = "period";
+
+      const onLabel = document.createElement("label");
+      const onTitle = document.createElement("span");
+      onTitle.className = "time-on";
+      onTitle.textContent = "Hora de ligar";
+      const onInput = document.createElement("input");
+      onInput.type = "time";
+      onInput.value = period.on || "";
+      onInput.setAttribute("aria-label", DAY_NAMES[day] + " hora de ligar");
+      onInput.oninput = event => updatePeriod(day, index, "on", event.target.value);
+      onLabel.append(onTitle, onInput);
+
+      const offLabel = document.createElement("label");
+      const offTitle = document.createElement("span");
+      offTitle.className = "time-off";
+      offTitle.textContent = "Hora de desligar";
+      const offInput = document.createElement("input");
+      offInput.type = "time";
+      offInput.value = period.off || "";
+      offInput.setAttribute("aria-label", DAY_NAMES[day] + " hora de desligar");
+      offInput.oninput = event => updatePeriod(day, index, "off", event.target.value);
+      offLabel.append(offTitle, offInput);
+
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "delete-period";
+      remove.textContent = "Excluir";
+      remove.onclick = () => removePeriod(day, index);
+
+      row.append(onLabel, offLabel, remove);
+      card.appendChild(row);
+    });
+
+    const add = document.createElement("button");
+    add.type = "button";
+    add.className = "add-day";
+    add.textContent = "＋ Adicionar horário em " + DAY_NAMES[day];
+    add.disabled = periods.length >= MAX_PERIODS_PER_DAY;
+    add.onclick = () => addPeriod(day);
+    card.appendChild(add);
+    container.appendChild(card);
   });
 }
-function addSchedule() {
-  const onTime = document.getElementById("scheduleOnTime").value;
-  const offTime = document.getElementById("scheduleOffTime").value;
-  const days = Array.from(document.querySelectorAll("#scheduleDays input:checked"))
-    .map(input => Number(input.value));
-  const timePattern = /^([01]\d|2[0-3]):[0-5]\d$/;
-
-  if (!timePattern.test(onTime) || !timePattern.test(offTime)) {
-    setScheduleStatus("Informe a hora de ligar e a hora de desligar.", "warn");
-    return;
+function timeToMinutes(time) {
+  const parts = time.split(":").map(Number);
+  return parts[0] * 60 + parts[1];
+}
+function periodEntries(day, period) {
+  const entries = [];
+  if (TIME_PATTERN.test(period.on || "")) {
+    entries.push({ day, time: period.on, action: "ON" });
   }
-  if (onTime === offTime) {
-    setScheduleStatus("A hora de ligar e a hora de desligar precisam ser diferentes.", "warn");
-    return;
+  if (TIME_PATTERN.test(period.off || "")) {
+    const overnight = TIME_PATTERN.test(period.on || "") && period.off < period.on;
+    entries.push({ day: overnight ? (day + 1) % 7 : day, time: period.off, action: "OFF" });
   }
-  if (!days.length) {
-    setScheduleStatus("Marque pelo menos um dia da semana.", "warn");
-    return;
-  }
-
-  const candidates = [];
-  days.forEach(day => {
-    candidates.push({ day, time: onTime, action: "ON" });
-    candidates.push({ day, time: offTime, action: "OFF" });
+  return entries;
+}
+function serializePeriods() {
+  const entries = [];
+  [1, 2, 3, 4, 5, 6, 0].forEach(day => {
+    (periodsByDay[day] || []).forEach(period => entries.push(...periodEntries(day, period)));
   });
-  const newEntries = candidates.filter(candidate =>
-    !schedules.some(item =>
-      item.day === candidate.day &&
-      item.time === candidate.time &&
-      item.action === candidate.action
-    )
-  );
-  const duplicates = candidates.length - newEntries.length;
-
-  if (!newEntries.length) {
-    setScheduleStatus("Esses horários de ligar e desligar já estão na lista.", "warn");
-    return;
-  }
-  if (schedules.length + newEntries.length > MAX_SCHEDULES) {
-    const free = MAX_SCHEDULES - schedules.length;
-    setScheduleStatus(
-      "Não cabe tudo: são necessários " + newEntries.length +
-      " espaços e só há " + free + " livre(s), no limite de 28 horários. Exclua algum horário e tente de novo.",
-      "warn"
-    );
-    return;
-  }
-
-  schedules.push(...newEntries);
-  sortSchedules();
-  renderSchedules();
-  scheduleDirty = true;
-  setScheduleStatus(
-    duplicates
-      ? "Adicionei " + newEntries.length + " horário(s); " + duplicates +
-        " já estava(m) na lista e não foi(ram) duplicado(s). Toque em “Salvar programação” para enviar ao ESP32."
-      : "Horários de ligar e desligar adicionados. Toque em “Salvar programação” para enviar ao ESP32.",
-    "warn"
-  );
-}
-function removeSchedule(index) {
-  schedules.splice(index, 1);
-  scheduleDirty = true;
-  renderSchedules();
-  setScheduleStatus("Programação excluída da lista. Toque em “Salvar programação” para confirmar.", "warn");
-}
-function sortSchedules() {
-  schedules.sort((a, b) =>
+  entries.sort((a, b) =>
     DAY_ORDER[a.day] - DAY_ORDER[b.day] ||
     a.time.localeCompare(b.time) ||
-    a.action.localeCompare(b.action)
+    (a.action === b.action ? 0 : a.action === "OFF" ? -1 : 1)
   );
-}
-function renderSchedules() {
-  const container = document.getElementById("scheduleList");
-  if (!schedules.length) {
-    container.innerHTML = '<div class="empty">Nenhuma programação na lista.</div>';
-    return;
-  }
-  const list = document.createElement("ul");
-  list.className = "schedule-list";
-  schedules.forEach((item, index) => {
-    const li = document.createElement("li");
-    const info = document.createElement("div");
-    const when = document.createElement("div");
-    when.className = "when";
-    when.textContent = DAY_NAMES[item.day] + " às " + item.time;
-    const action = document.createElement("div");
-    action.className = item.action === "ON" ? "action-on" : "action-off";
-    action.textContent = item.action === "ON" ? "Ligar LED" : "Desligar LED";
-    info.append(when, action);
-    const remove = document.createElement("button");
-    remove.type = "button";
-    remove.textContent = "Excluir";
-    remove.onclick = () => removeSchedule(index);
-    li.append(info, remove);
-    list.appendChild(li);
-  });
-  container.replaceChildren(list);
-}
-function serializeSchedules() {
-  return schedules.map(item => item.day + "|" + item.time + "|" + item.action).join(";");
+  return entries.map(item => item.day + "|" + item.time + "|" + item.action).join(";");
 }
 function parseSchedules(payload) {
-  if (!payload.trim()) return [];
-  const parsed = [];
+  const week = emptyWeek();
+  if (!payload.trim()) return week;
+  const entries = [];
   payload.split(";").forEach(entry => {
     const match = entry.trim().match(/^([0-6])\|([01]\d|2[0-3]):([0-5]\d)\|(ON|OFF)$/);
     if (!match) return;
-    const item = { day: Number(match[1]), time: match[2] + ":" + match[3], action: match[4] };
-    if (!parsed.some(old => old.day === item.day && old.time === item.time && old.action === item.action)) {
-      parsed.push(item);
+    const item = { day: Number(match[1]), time: match[2] + ":" + match[3], action: match[4], used: false };
+    if (!entries.some(old => old.day === item.day && old.time === item.time && old.action === item.action)) {
+      entries.push(item);
     }
   });
-  schedules = parsed.slice(0, MAX_SCHEDULES);
-  sortSchedules();
-  return schedules;
+
+  const ons = entries.filter(item => item.action === "ON")
+    .sort((a, b) => DAY_ORDER[a.day] - DAY_ORDER[b.day] || a.time.localeCompare(b.time));
+  ons.forEach(on => {
+    let off = entries
+      .filter(item => !item.used && item.action === "OFF" && item.day === on.day && item.time > on.time)
+      .sort((a, b) => a.time.localeCompare(b.time))[0];
+    if (!off) {
+      const nextDay = (on.day + 1) % 7;
+      off = entries
+        .filter(item => !item.used && item.action === "OFF" && item.day === nextDay && item.time < on.time)
+        .sort((a, b) => a.time.localeCompare(b.time))[0];
+    }
+    on.used = true;
+    if (off) {
+      off.used = true;
+      week[on.day].push({ on: on.time, off: off.time });
+    } else {
+      week[on.day].push({ on: on.time, off: "" });
+    }
+  });
+  entries.filter(item => !item.used && item.action === "OFF").forEach(off => {
+    week[off.day].push({ on: "", off: off.time });
+  });
+  Object.values(week).forEach(periods =>
+    periods.sort((a, b) => (a.on || a.off).localeCompare(b.on || b.off))
+  );
+  return week;
+}
+function validatePeriods() {
+  const intervals = [];
+  let entryCount = 0;
+  for (const day of [1, 2, 3, 4, 5, 6, 0]) {
+    const periods = periodsByDay[day] || [];
+    if (periods.length > MAX_PERIODS_PER_DAY) {
+      return DAY_NAMES[day] + " tem " + periods.length + " horários; o limite é " + MAX_PERIODS_PER_DAY + " por dia. Exclua o excesso.";
+    }
+    for (let i = 0; i < periods.length; i++) {
+      const period = periods[i];
+      if (!TIME_PATTERN.test(period.on || "") || !TIME_PATTERN.test(period.off || "")) {
+        return "Complete a hora de ligar e a hora de desligar em " + DAY_NAMES[day] + ", horário " + (i + 1) + ", ou exclua esse horário.";
+      }
+      if (period.on === period.off) {
+        return "Em " + DAY_NAMES[day] + ", a hora de ligar e a de desligar precisam ser diferentes.";
+      }
+      entryCount += 2;
+      const start = day * 1440 + timeToMinutes(period.on);
+      let duration = timeToMinutes(period.off) - timeToMinutes(period.on);
+      if (duration < 0) duration += 1440;
+      intervals.push({ day, start, end: start + duration });
+    }
+  }
+  if (entryCount > MAX_SCHEDULES) {
+    return "A programação passou do limite de " + MAX_SCHEDULES + " comandos de ligar/desligar.";
+  }
+  const seen = new Set();
+  for (const interval of intervals) {
+    const key = interval.day + "|" + interval.start + "|" + interval.end;
+    if (seen.has(key)) return "Há um horário duplicado em " + DAY_NAMES[interval.day] + ".";
+    seen.add(key);
+  }
+  const expanded = intervals.concat(intervals.map(interval => ({ ...interval, start: interval.start + 10080, end: interval.end + 10080 })));
+  for (let i = 0; i < intervals.length; i++) {
+    for (let j = 0; j < expanded.length; j++) {
+      if (j === i || j === i + intervals.length) continue;
+      const a = intervals[i];
+      const b = expanded[j];
+      if (a.start < b.end && b.start < a.end) {
+        return "Há horários sobrepostos envolvendo " + DAY_NAMES[a.day] + ". Ajuste os períodos para um não invadir o outro.";
+      }
+    }
+  }
+  return "";
 }
 function saveSchedule() {
+  const error = validatePeriods();
+  if (error) {
+    setScheduleStatus(error, "warn");
+    return;
+  }
   if (!client.connected) {
-    setScheduleStatus("Sem conexão com o broker. Aguarde reconectar e tente salvar de novo.", "warn");
+    setScheduleStatus("Sem conexão no momento. Aguarde reconectar e tente salvar de novo.", "warn");
     return;
   }
   const btn = document.getElementById("saveScheduleBtn");
   btn.disabled = true;
   btn.textContent = "Salvando...";
-  client.publish(SCHEDULE_TOPIC, serializeSchedules(), { retain: true, qos: 1 }, error => {
+  client.publish(SCHEDULE_TOPIC, serializePeriods(), { retain: true, qos: 1 }, publishError => {
     btn.disabled = false;
     btn.textContent = "Salvar programação";
-    if (error) {
+    if (publishError) {
       setScheduleStatus("Não foi possível salvar. Verifique a conexão e tente de novo.", "warn");
       return;
     }
     scheduleDirty = false;
     scheduleLoaded = true;
     setScheduleStatus(
-      schedules.length
-        ? "Programação salva no broker ✅ A placa recebe e guarda quando estiver online."
-        : "Programação apagada no broker ✅ A placa limpa os horários quando estiver online.",
+      countPeriods()
+        ? "Programação salva ✅ A placa recebe e guarda quando estiver online."
+        : "Programação apagada ✅ A placa limpa os horários quando estiver online.",
       "ok"
     );
   });
@@ -325,7 +448,7 @@ function setScheduleStatus(text, kind) {
   el.textContent = text;
   el.className = "schedule-status" + (kind ? " " + kind : "");
 }
-renderSchedules();
+renderWeek();
 </script>
 </body>
 </html>

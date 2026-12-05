@@ -4,7 +4,8 @@
 // Topico de horarios: fabioufmabacabal-rgb/led/horarios
 // Formato dos horarios: dia|HH:MM|ON ou dia|HH:MM|OFF, separados por ;
 // Dias: 0=domingo, 1=segunda, 2=terca, 3=quarta, 4=quinta, 5=sexta, 6=sabado
-// Exemplo: 1|18:00|ON;1|22:00|OFF  (segunda liga 18:00 e desliga 22:00)
+// Exemplo: 1|06:00|ON;1|08:00|OFF;1|18:00|ON;1|22:00|OFF;2|07:00|ON;2|09:00|OFF
+// (segunda tem dois periodos; terca tem outro horario)
 //
 // Os horarios ficam salvos na memoria interna (NVS/Preferences) e executam
 // mesmo com a pagina fechada. A hora e sincronizada por NTP (America/Fortaleza,
@@ -40,6 +41,7 @@ Preferences preferences;
 String horarios = "";
 bool ledOn = false;
 bool timeConfigured = false;
+bool timeSynced = false;
 int lastRunMinuteKey = -1;
 unsigned long lastWiFiAttempt = 0;
 unsigned long lastMqttAttempt = 0;
@@ -57,14 +59,18 @@ void aplicarLed(bool ligar, bool publicarEstado) {
 }
 
 bool horariosValidos(const String& valor) {
-  if (valor.length() > 900) return false;
+  // Ate 4 periodos por dia: 56 comandos, no maximo 671 caracteres.
+  if (valor.length() > 700) return false;
   if (valor.length() == 0) return true;
+  int quantidade = 0;
   int inicio = 0;
   while (inicio < (int)valor.length()) {
     int fim = valor.indexOf(';', inicio);
     if (fim < 0) fim = valor.length();
     String item = valor.substring(inicio, fim);
     item.trim();
+    quantidade++;
+    if (quantidade > 56) return false;
     // d|HH:MM|ON (10) ou d|HH:MM|OFF (11)
     if (item.length() < 10 || item.length() > 11) return false;
     if (item[0] < '0' || item[0] > '6') return false;
@@ -83,6 +89,54 @@ bool horariosValidos(const String& valor) {
   return true;
 }
 
+
+bool obterAgora(struct tm& agora) {
+  if (!getLocalTime(&agora, 0)) return false;
+  if (agora.tm_year + 1900 < 2024) return false;
+  timeSynced = true;
+  return true;
+}
+
+void aplicarEstadoProgramadoAtual() {
+  if (horarios.length() == 0) return;
+  struct tm agora;
+  if (!obterAgora(agora)) return;
+
+  int agoraKey = agora.tm_wday * 1440 + agora.tm_hour * 60 + agora.tm_min;
+  int menorIdade = 10081;
+  bool estado = false;
+  bool encontrou = false;
+
+  int inicio = 0;
+  while (inicio < (int)horarios.length()) {
+    int fim = horarios.indexOf(';', inicio);
+    if (fim < 0) fim = horarios.length();
+    String item = horarios.substring(inicio, fim);
+    item.trim();
+    if (item.length() >= 10) {
+      int dia = item[0] - '0';
+      int hora = item.substring(2, 4).toInt();
+      int minuto = item.substring(5, 7).toInt();
+      String acao = item.substring(8);
+      int eventoKey = dia * 1440 + hora * 60 + minuto;
+      int idade = agoraKey - eventoKey;
+      if (idade < 0) idade += 10080;
+      if (!encontrou || idade < menorIdade) {
+        encontrou = true;
+        menorIdade = idade;
+        estado = (acao == "ON");
+      }
+    }
+    inicio = fim + 1;
+  }
+
+  if (encontrou) {
+    Serial.println("Aplicando estado atual da programacao.");
+    aplicarLed(estado, true);
+    lastRunMinuteKey = agoraKey;
+  }
+}
+
 void salvarHorarios(const String& novoValor) {
   if (!horariosValidos(novoValor)) {
     Serial.println("Horarios recebidos em formato invalido; ignorando.");
@@ -96,6 +150,11 @@ void salvarHorarios(const String& novoValor) {
   lastRunMinuteKey = -1;  // Permite executar ja neste minuto, se for o caso.
   Serial.print("Horarios salvos na placa: ");
   Serial.println(horarios.length() ? horarios : "(nenhum)");
+  if (timeSynced) {
+    // Se salvar no meio de um periodo, entra no estado certo sem esperar
+    // o proximo horario. Se ainda nao sincronizou, isso acontece no NTP.
+    aplicarEstadoProgramadoAtual();
+  }
 }
 
 void callback(char* topic, byte* payload, unsigned int length) {
@@ -124,7 +183,7 @@ void iniciarWiFi() {
 
 void configurarHora() {
   // America/Fortaleza: UTC-3, sem horario de verao.
-  configTime(-3 * 3600, 0, "pool.ntp.org", "time.nist.gov");
+  configTime(-3 * 3600, 0, "pool.ntp.org", "time.google.com", "time.nist.gov");
   timeConfigured = true;
   Serial.println("Sincronizando hora por NTP (America/Fortaleza)...");
 }
@@ -149,13 +208,22 @@ void tentarMQTT() {
 void verificarHorarios() {
   if (millis() - lastScheduleCheck < 500) return;
   lastScheduleCheck = millis();
-  if (horarios.length() == 0) return;
 
+  bool jaSincronizado = timeSynced;
   struct tm agora;
-  if (!getLocalTime(&agora, 0)) return;       // Hora ainda nao sincronizada.
-  if (agora.tm_year + 1900 < 2024) return;    // Relogio ainda nao acertado.
+  if (!obterAgora(agora)) return;  // Hora ainda nao sincronizada.
 
   int minuteKey = agora.tm_wday * 1440 + agora.tm_hour * 60 + agora.tm_min;
+  if (!jaSincronizado) {
+    Serial.println("Hora sincronizada por NTP.");
+    // Ao religar/sincronizar no meio de um periodo, recupera o estado
+    // programado em vez de esperar o proximo ligar/desligar.
+    aplicarEstadoProgramadoAtual();
+    lastRunMinuteKey = minuteKey;
+    return;
+  }
+
+  if (horarios.length() == 0) return;
   if (minuteKey == lastRunMinuteKey) return;
   lastRunMinuteKey = minuteKey;
 
@@ -210,7 +278,9 @@ void setup() {
 
   client.setServer(mqtt_server, mqtt_port);
   client.setCallback(callback);
-  client.setBufferSize(1024);  // Espaco para a programacao semanal.
+  if (!client.setBufferSize(1024)) {
+    Serial.println("Aviso: nao foi possivel ampliar o buffer MQTT.");
+  }
   client.setKeepAlive(60);
 }
 
