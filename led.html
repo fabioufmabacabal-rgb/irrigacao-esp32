@@ -47,9 +47,9 @@ h2{margin:0;font-size:28px;letter-spacing:-.025em}
 .day-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .day-head h3{margin:0;font-size:19px}
 .day-count{font-size:12px;color:var(--muted);background:#ffffff0d;border:1px solid var(--line);padding:5px 8px;border-radius:999px;white-space:nowrap}
-.period{display:grid;grid-template-columns:1fr 1fr auto;gap:10px;align-items:end;margin-top:12px;padding:12px;background:#122238;border:1px solid var(--line);border-radius:14px}
+.period{display:grid;grid-template-columns:1fr 1fr minmax(118px,.72fr) auto;gap:10px;align-items:end;margin-top:12px;padding:12px;background:#122238;border:1px solid var(--line);border-radius:14px}
 label{font-size:13px;font-weight:800;color:#cbd5e1}
-input[type=time]{width:100%;margin-top:6px;padding:11px;border:1px solid #3b526e;border-radius:10px;background:#07111f;color:var(--text);font-size:16px}
+input[type=time],input[type=number]{width:100%;margin-top:6px;padding:11px;border:1px solid #3b526e;border-radius:10px;background:#07111f;color:var(--text);font-size:16px}
 .time-on{color:#4ade80}
 .time-off{color:#f87171}
 .delete-period{width:auto;margin:0;padding:11px 12px;background:#7f1d1d;color:#fff;font-size:13px;border-radius:10px}
@@ -62,7 +62,8 @@ input[type=time]{width:100%;margin-top:6px;padding:11px;border:1px solid #3b526e
 .schedule-status.warn{color:var(--amber)}
 .footer{color:#72869c;font-size:13px;text-align:center;margin:20px 0 0;line-height:1.5}
 @media(max-width:760px){body{padding:18px 12px 30px}.hero{display:block}.hero-note{margin-top:18px}.control-card{grid-template-columns:1fr}.week{grid-template-columns:1fr}.day-card:last-child{grid-column:auto}.timer-head{display:block}.chips{justify-content:flex-start;margin-top:14px}.card{padding:19px;border-radius:20px}}
-@media(max-width:480px){.device{align-items:flex-start}.lamp{width:72px;height:72px;flex-basis:72px;font-size:42px}.status{font-size:25px}.period{grid-template-columns:1fr 1fr}.delete-period{grid-column:1/-1;width:100%}}
+@media(max-width:640px){.period{grid-template-columns:1fr 1fr}.delete-period{grid-column:1/-1;width:100%}}
+@media(max-width:480px){.device{align-items:flex-start}.lamp{width:72px;height:72px;flex-basis:72px;font-size:42px}.status{font-size:25px}}
 </style>
 </head>
 <body>
@@ -73,7 +74,7 @@ input[type=time]{width:100%;margin-top:6px;padding:11px;border:1px solid #3b526e
       <h1>Automação simples,<br>do seu jeito.</h1>
       <p class="subtitle">Ligue, desligue e programe horários para cargas como irrigação, iluminação ou alimentador — cada dia da semana do seu jeito.</p>
     </div>
-    <div class="hero-note"><strong>Programação na placa</strong>Depois de salvar, os horários continuam funcionando mesmo com esta página fechada.</div>
+    <div class="hero-note"><strong>Programação na placa</strong>Depois de salvar e sincronizar a hora, os horários executam mesmo sem internet, enquanto a placa estiver energizada.</div>
   </header>
 
   <section class="card control-card" aria-label="Controle manual">
@@ -95,12 +96,14 @@ input[type=time]{width:100%;margin-top:6px;padding:11px;border:1px solid #3b526e
     <div class="timer-head">
       <div>
         <h2 id="timerTitle">Temporizador semanal</h2>
-        <p>Edite cada dia separadamente e adicione vários períodos no mesmo dia — por exemplo, 06:00–08:00 e 18:00–22:00. Se a hora de desligar for antes da hora de ligar, ele desliga no dia seguinte.</p>
+        <p>Edite cada dia separadamente, com segundos, e adicione vários períodos no mesmo dia. Para alimentador, informe a duração em segundos — por exemplo, ligar às 07:00:00 por 5 segundos desliga às 07:00:05. Para irrigação, você também pode editar a hora de desligar manualmente. Se desligar for antes de ligar, ele desliga no dia seguinte.</p>
+        <p>A programação fica salva na placa e executa sem internet depois de sincronizar a hora, enquanto a placa estiver energizada. Se faltar energia e ela voltar sem internet, sem um relógio RTC ela precisa reconectar para acertar a hora.</p>
       </div>
       <div class="chips" aria-label="Resumo do temporizador">
         <span class="chip">7 dias editáveis</span>
         <span class="chip">Até 4 horários/dia</span>
-        <span class="chip">Salva na placa</span>
+        <span class="chip">Com segundos</span>
+        <span class="chip">Executa offline na placa</span>
       </div>
     </div>
 
@@ -116,8 +119,9 @@ input[type=time]{width:100%;margin-top:6px;padding:11px;border:1px solid #3b526e
 const TOPIC = "fabioufmabacabal-rgb/led";
 const SCHEDULE_TOPIC = "fabioufmabacabal-rgb/led/horarios";
 const MAX_PERIODS_PER_DAY = 4;
-const MAX_SCHEDULES = 56; // 4 períodos/dia x 7 dias x ligar/desligar. Formato: dia|HH:MM|ON ou dia|HH:MM|OFF, separados por ;
-const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
+const MAX_SCHEDULES = 56; // 4 períodos/dia x 7 dias x ligar/desligar. Novo formato: dia|HH:MM:SS|ON ou dia|HH:MM:SS|OFF, separados por ; (máx. 811 caracteres)
+const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d:[0-5]\d$/;
+const OLD_TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
 const DAY_NAMES = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
 const DAY_ORDER = {1:0, 2:1, 3:2, 4:3, 5:4, 6:5, 0:6};
 let ledOn = false;
@@ -213,7 +217,7 @@ function addPeriod(day) {
     setScheduleStatus(DAY_NAMES[day] + " já tem o limite de " + MAX_PERIODS_PER_DAY + " períodos. Exclua um para adicionar outro.", "warn");
     return;
   }
-  periodsByDay[day].push({ on: "", off: "" });
+  periodsByDay[day].push({ on: "", off: "", duration: "" });
   renderWeek();
   markScheduleDirty("Novo horário em " + DAY_NAMES[day] + ". Preencha ligar e desligar e toque em “Salvar programação”.");
   const inputs = document.querySelectorAll('[data-day="' + day + '"] input[type="time"]');
@@ -224,8 +228,37 @@ function removePeriod(day, index) {
   renderWeek();
   markScheduleDirty("Horário excluído de " + DAY_NAMES[day] + ". Toque em “Salvar programação” para confirmar.");
 }
-function updatePeriod(day, index, field, value) {
-  periodsByDay[day][index][field] = value;
+function normalizeTime(value) {
+  if (OLD_TIME_PATTERN.test(value || "")) return value + ":00";
+  return value || "";
+}
+function updatePeriod(day, index, field, value, row) {
+  const period = periodsByDay[day][index];
+  period[field] = normalizeTime(value);
+  if (field === "on" && period.duration !== "" && period.duration != null) {
+    const off = addDurationToTime(period.on, Number(period.duration));
+    if (off) {
+      period.off = off;
+      if (row) row.querySelector('[data-field="off"]').value = off;
+    }
+  }
+  if (field === "off") {
+    period.duration = derivedDuration(period);
+    if (row) row.querySelector('[data-field="duration"]').value = period.duration;
+  }
+  markScheduleDirty();
+}
+function updateDuration(day, index, value, row) {
+  const period = periodsByDay[day][index];
+  period.duration = value;
+  const seconds = Number(value);
+  if (value !== "" && Number.isInteger(seconds) && seconds > 0 && seconds < 86400) {
+    const off = addDurationToTime(period.on, seconds);
+    if (off) {
+      period.off = off;
+      if (row) row.querySelector('[data-field="off"]').value = off;
+    }
+  }
   markScheduleDirty();
 }
 function renderWeek() {
@@ -264,9 +297,11 @@ function renderWeek() {
       onTitle.textContent = "Hora de ligar";
       const onInput = document.createElement("input");
       onInput.type = "time";
+      onInput.step = "1";
+      onInput.dataset.field = "on";
       onInput.value = period.on || "";
-      onInput.setAttribute("aria-label", DAY_NAMES[day] + " hora de ligar");
-      onInput.oninput = event => updatePeriod(day, index, "on", event.target.value);
+      onInput.setAttribute("aria-label", DAY_NAMES[day] + " hora de ligar com segundos");
+      onInput.oninput = event => updatePeriod(day, index, "on", event.target.value, row);
       onLabel.append(onTitle, onInput);
 
       const offLabel = document.createElement("label");
@@ -275,10 +310,28 @@ function renderWeek() {
       offTitle.textContent = "Hora de desligar";
       const offInput = document.createElement("input");
       offInput.type = "time";
+      offInput.step = "1";
+      offInput.dataset.field = "off";
       offInput.value = period.off || "";
-      offInput.setAttribute("aria-label", DAY_NAMES[day] + " hora de desligar");
-      offInput.oninput = event => updatePeriod(day, index, "off", event.target.value);
+      offInput.setAttribute("aria-label", DAY_NAMES[day] + " hora de desligar com segundos");
+      offInput.oninput = event => updatePeriod(day, index, "off", event.target.value, row);
       offLabel.append(offTitle, offInput);
+
+      const durationLabel = document.createElement("label");
+      const durationTitle = document.createElement("span");
+      durationTitle.textContent = "Duração (segundos)";
+      const durationInput = document.createElement("input");
+      durationInput.type = "number";
+      durationInput.min = "1";
+      durationInput.max = "86399";
+      durationInput.step = "1";
+      durationInput.inputMode = "numeric";
+      durationInput.placeholder = "Ex.: 5";
+      durationInput.dataset.field = "duration";
+      durationInput.value = period.duration ?? "";
+      durationInput.setAttribute("aria-label", DAY_NAMES[day] + " duração em segundos (opcional)");
+      durationInput.oninput = event => updateDuration(day, index, event.target.value, row);
+      durationLabel.append(durationTitle, durationInput);
 
       const remove = document.createElement("button");
       remove.type = "button";
@@ -286,7 +339,7 @@ function renderWeek() {
       remove.textContent = "Excluir";
       remove.onclick = () => removePeriod(day, index);
 
-      row.append(onLabel, offLabel, remove);
+      row.append(onLabel, offLabel, durationLabel, remove);
       card.appendChild(row);
     });
 
@@ -300,18 +353,46 @@ function renderWeek() {
     container.appendChild(card);
   });
 }
-function timeToMinutes(time) {
-  const parts = time.split(":").map(Number);
-  return parts[0] * 60 + parts[1];
+function timeToSeconds(time) {
+  const normalized = normalizeTime(time);
+  if (!TIME_PATTERN.test(normalized)) return NaN;
+  const parts = normalized.split(":").map(Number);
+  return parts[0] * 3600 + parts[1] * 60 + parts[2];
+}
+function secondsToTime(totalSeconds) {
+  const wrapped = ((totalSeconds % 86400) + 86400) % 86400;
+  const pad = value => String(value).padStart(2, "0");
+  return pad(Math.floor(wrapped / 3600)) + ":" + pad(Math.floor(wrapped % 3600 / 60)) + ":" + pad(wrapped % 60);
+}
+function addDurationToTime(time, durationSeconds) {
+  const start = timeToSeconds(time);
+  if (!Number.isFinite(start) || !Number.isInteger(durationSeconds) || durationSeconds <= 0 || durationSeconds >= 86400) return "";
+  return secondsToTime(start + durationSeconds);
+}
+function periodDurationSeconds(period) {
+  const start = timeToSeconds(period.on);
+  const end = timeToSeconds(period.off);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || start === end) return NaN;
+  let duration = end - start;
+  if (duration < 0) duration += 86400;
+  return duration;
+}
+function derivedDuration(period) {
+  const duration = periodDurationSeconds(period);
+  // Mostra a duração curta (alimentador). Períodos longos de irrigação
+  // continuam editáveis pela hora de desligar, sem poluir o campo.
+  return Number.isFinite(duration) && duration <= 3600 ? String(duration) : "";
 }
 function periodEntries(day, period) {
   const entries = [];
-  if (TIME_PATTERN.test(period.on || "")) {
-    entries.push({ day, time: period.on, action: "ON" });
+  const on = normalizeTime(period.on);
+  const off = normalizeTime(period.off);
+  if (TIME_PATTERN.test(on)) {
+    entries.push({ day, time: on, action: "ON" });
   }
-  if (TIME_PATTERN.test(period.off || "")) {
-    const overnight = TIME_PATTERN.test(period.on || "") && period.off < period.on;
-    entries.push({ day: overnight ? (day + 1) % 7 : day, time: period.off, action: "OFF" });
+  if (TIME_PATTERN.test(off)) {
+    const overnight = TIME_PATTERN.test(on) && off < on;
+    entries.push({ day: overnight ? (day + 1) % 7 : day, time: off, action: "OFF" });
   }
   return entries;
 }
@@ -332,9 +413,9 @@ function parseSchedules(payload) {
   if (!payload.trim()) return week;
   const entries = [];
   payload.split(";").forEach(entry => {
-    const match = entry.trim().match(/^([0-6])\|([01]\d|2[0-3]):([0-5]\d)\|(ON|OFF)$/);
+    const match = entry.trim().match(/^([0-6])\|([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?\|(ON|OFF)$/);
     if (!match) return;
-    const item = { day: Number(match[1]), time: match[2] + ":" + match[3], action: match[4], used: false };
+    const item = { day: Number(match[1]), time: match[2] + ":" + match[3] + ":" + (match[4] || "00"), action: match[5], used: false };
     if (!entries.some(old => old.day === item.day && old.time === item.time && old.action === item.action)) {
       entries.push(item);
     }
@@ -363,9 +444,10 @@ function parseSchedules(payload) {
   entries.filter(item => !item.used && item.action === "OFF").forEach(off => {
     week[off.day].push({ on: "", off: off.time });
   });
-  Object.values(week).forEach(periods =>
-    periods.sort((a, b) => (a.on || a.off).localeCompare(b.on || b.off))
-  );
+  Object.values(week).forEach(periods => {
+    periods.forEach(period => { period.duration = derivedDuration(period); });
+    periods.sort((a, b) => (a.on || a.off).localeCompare(b.on || b.off));
+  });
   return week;
 }
 function validatePeriods() {
@@ -378,17 +460,26 @@ function validatePeriods() {
     }
     for (let i = 0; i < periods.length; i++) {
       const period = periods[i];
-      if (!TIME_PATTERN.test(period.on || "") || !TIME_PATTERN.test(period.off || "")) {
-        return "Complete a hora de ligar e a hora de desligar em " + DAY_NAMES[day] + ", horário " + (i + 1) + ", ou exclua esse horário.";
+      period.on = normalizeTime(period.on);
+      period.off = normalizeTime(period.off);
+      if (!TIME_PATTERN.test(period.on) || !TIME_PATTERN.test(period.off)) {
+        return "Complete a hora de ligar e a hora de desligar (com segundos) em " + DAY_NAMES[day] + ", horário " + (i + 1) + ", ou exclua esse horário.";
       }
       if (period.on === period.off) {
         return "Em " + DAY_NAMES[day] + ", a hora de ligar e a de desligar precisam ser diferentes.";
       }
+      if (period.duration !== "" && period.duration != null) {
+        const durationValue = Number(period.duration);
+        if (!Number.isInteger(durationValue) || durationValue <= 0 || durationValue >= 86400) {
+          return "Em " + DAY_NAMES[day] + ", a duração precisa ser um número inteiro de 1 a 86399 segundos, ou deixe o campo vazio.";
+        }
+        if (durationValue !== periodDurationSeconds(period)) {
+          return "Em " + DAY_NAMES[day] + ", a duração em segundos não bate com as horas de ligar e desligar. Ajuste um dos campos.";
+        }
+      }
       entryCount += 2;
-      const start = day * 1440 + timeToMinutes(period.on);
-      let duration = timeToMinutes(period.off) - timeToMinutes(period.on);
-      if (duration < 0) duration += 1440;
-      intervals.push({ day, start, end: start + duration });
+      const start = day * 86400 + timeToSeconds(period.on);
+      intervals.push({ day, start, end: start + periodDurationSeconds(period) });
     }
   }
   if (entryCount > MAX_SCHEDULES) {
@@ -400,7 +491,7 @@ function validatePeriods() {
     if (seen.has(key)) return "Há um horário duplicado em " + DAY_NAMES[interval.day] + ".";
     seen.add(key);
   }
-  const expanded = intervals.concat(intervals.map(interval => ({ ...interval, start: interval.start + 10080, end: interval.end + 10080 })));
+  const expanded = intervals.concat(intervals.map(interval => ({ ...interval, start: interval.start + 604800, end: interval.end + 604800 })));
   for (let i = 0; i < intervals.length; i++) {
     for (let j = 0; j < expanded.length; j++) {
       if (j === i || j === i + intervals.length) continue;
@@ -437,7 +528,7 @@ function saveSchedule() {
     scheduleLoaded = true;
     setScheduleStatus(
       countPeriods()
-        ? "Programação salva ✅ A placa recebe e guarda quando estiver online."
+        ? "Programação salva ✅ A placa recebe, guarda e executa offline depois de sincronizar a hora."
         : "Programação apagada ✅ A placa limpa os horários quando estiver online.",
       "ok"
     );
