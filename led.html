@@ -8,8 +8,9 @@
 <style>
 *{box-sizing:border-box}
 body{margin:0;font-family:Arial,sans-serif;background:#0f172a;color:#e2e8f0;text-align:center;padding:24px 16px}
-.card{max-width:480px;margin:auto;background:#1e293b;border-radius:20px;padding:28px 22px;box-shadow:0 10px 30px #00000055}
+.card{max-width:560px;margin:auto;background:#1e293b;border-radius:20px;padding:28px 22px;box-shadow:0 10px 30px #00000055}
 h1{margin:0 0 6px;font-size:26px}
+h2{margin:0 0 6px;font-size:21px;text-align:left}
 p{color:#94a3b8;margin:6px 0 20px}
 .lamp{font-size:72px;margin:10px 0}
 .lamp.on{filter:drop-shadow(0 0 22px #facc15)}
@@ -17,10 +18,34 @@ p{color:#94a3b8;margin:6px 0 20px}
 .status.on{color:#facc15}
 .status.off{color:#94a3b8}
 button{width:100%;padding:16px;border:0;border-radius:14px;font-size:18px;font-weight:bold;cursor:pointer;margin-top:10px}
+button:disabled{opacity:.55;cursor:not-allowed}
 .toggle.off{background:#18a558;color:#fff}
 .toggle.on{background:#b73535;color:#fff}
 .conn{font-size:13px;color:#94a3b8;margin-top:18px}
 code{background:#0f172a;padding:2px 6px;border-radius:6px}
+.timer{margin-top:26px;padding-top:22px;border-top:1px solid #334155;text-align:left}
+.timer p{margin:0 0 16px;font-size:14px;line-height:1.45}
+.form-row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+label{font-size:13px;font-weight:bold;color:#cbd5e1}
+select,input[type=time]{width:100%;margin-top:6px;padding:12px;border:1px solid #475569;border-radius:10px;background:#0f172a;color:#e2e8f0;font-size:16px}
+.days{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-top:8px}
+.days label{padding:9px 2px;border:1px solid #475569;border-radius:10px;text-align:center;cursor:pointer;background:#0f172a}
+.days input{display:block;margin:0 auto 5px;accent-color:#18a558}
+.shortcuts{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.shortcuts button{width:auto;margin:0;padding:8px 12px;border-radius:999px;background:#334155;color:#e2e8f0;font-size:13px}
+.add{background:#2563eb;color:#fff}
+.save{background:#18a558;color:#fff}
+.schedule-list{list-style:none;padding:0;margin:16px 0 0}
+.schedule-list li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px;margin-top:8px;background:#0f172a;border:1px solid #334155;border-radius:12px}
+.schedule-list .when{font-weight:bold}
+.schedule-list .action-on{color:#4ade80}
+.schedule-list .action-off{color:#f87171}
+.schedule-list button{width:auto;margin:0;padding:8px 12px;background:#7f1d1d;color:#fff;font-size:13px;border-radius:9px}
+.empty{color:#94a3b8;font-size:14px;padding:14px;border:1px dashed #475569;border-radius:12px;margin-top:16px;text-align:center}
+.schedule-status{font-size:13px;color:#94a3b8;margin-top:12px;line-height:1.45}
+.schedule-status.ok{color:#4ade80}
+.schedule-status.warn{color:#facc15}
+@media(max-width:480px){.form-row{grid-template-columns:1fr}.days{grid-template-columns:repeat(4,1fr)}}
 </style>
 </head>
 <body>
@@ -31,36 +56,111 @@ code{background:#0f172a;padding:2px 6px;border-radius:6px}
   <div id="status" class="status off">LED desligado</div>
   <button id="toggleBtn" class="toggle off" onclick="toggleLed()">⏻ Ligar LED</button>
   <div id="conn" class="conn">Conectando ao broker...</div>
-  <p style="font-size:12px">Tópico: <code>fabioufmabacabal-rgb/led</code><br>Broker: <code>broker.hivemq.com</code></p>
+
+  <section class="timer" aria-labelledby="timerTitle">
+    <h2 id="timerTitle">⏰ Temporizador semanal</h2>
+    <p>Programe os dias e horários para ligar ou desligar. Depois de salvar, a programação fica guardada no ESP32 e funciona mesmo com esta página fechada.</p>
+
+    <div class="form-row">
+      <label>Ação
+        <select id="scheduleAction">
+          <option value="ON">Ligar LED</option>
+          <option value="OFF">Desligar LED</option>
+        </select>
+      </label>
+      <label>Horário
+        <input id="scheduleTime" type="time" value="18:00">
+      </label>
+    </div>
+
+    <label style="display:block;margin-top:16px">Dias da semana</label>
+    <div class="days" id="scheduleDays">
+      <label><input type="checkbox" value="1">Seg</label>
+      <label><input type="checkbox" value="2">Ter</label>
+      <label><input type="checkbox" value="3">Qua</label>
+      <label><input type="checkbox" value="4">Qui</label>
+      <label><input type="checkbox" value="5">Sex</label>
+      <label><input type="checkbox" value="6">Sáb</label>
+      <label><input type="checkbox" value="0">Dom</label>
+    </div>
+    <div class="shortcuts">
+      <button type="button" onclick="selectDays([1,2,3,4,5,6,0])">Todos os dias</button>
+      <button type="button" onclick="selectDays([1,2,3,4,5])">Seg a sex</button>
+      <button type="button" onclick="selectDays([6,0])">Fim de semana</button>
+      <button type="button" onclick="selectDays([])">Limpar dias</button>
+    </div>
+
+    <button class="add" type="button" onclick="addSchedule()">＋ Adicionar programação</button>
+    <div id="scheduleList"></div>
+    <button id="saveScheduleBtn" class="save" type="button" onclick="saveSchedule()">Salvar programação</button>
+    <div id="scheduleStatus" class="schedule-status">Carregando programação salva...</div>
+  </section>
+
+  <p style="font-size:12px;margin-top:22px">Tópico: <code>fabioufmabacabal-rgb/led</code><br>Broker: <code>broker.hivemq.com</code></p>
 </div>
 
 <script>
 const TOPIC = "fabioufmabacabal-rgb/led";
-const client = mqtt.connect("wss://broker.hivemq.com:8884/mqtt");
+const SCHEDULE_TOPIC = "fabioufmabacabal-rgb/led/horarios";
+const MAX_SCHEDULES = 28; // Formato: dia|HH:MM|ON ou dia|HH:MM|OFF, separados por ;
+const DAY_NAMES = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
+const DAY_ORDER = {1:0, 2:1, 3:2, 4:3, 5:4, 6:5, 0:6};
+let ledOn = false;
+let schedules = [];
+let scheduleDirty = false;
+let scheduleLoaded = false;
+
+const client = mqtt.connect("wss://broker.hivemq.com:8884/mqtt", { keepalive: 60 });
 
 client.on("connect", () => {
   document.getElementById("conn").textContent = "Conectado ao broker ✅";
-  client.subscribe(TOPIC);
+  client.subscribe([TOPIC, SCHEDULE_TOPIC], { qos: 1 });
+  if (!scheduleLoaded) {
+    setScheduleStatus("Conectado. Carregando programação salva...", "");
+  }
 });
-
+client.on("reconnect", () => {
+  document.getElementById("conn").textContent = "Reconectando ao broker...";
+});
+client.on("offline", () => {
+  document.getElementById("conn").textContent = "Sem conexão com o broker.";
+});
 client.on("error", () => {
   document.getElementById("conn").textContent = "Erro de conexão. Verifique a internet e recarregue a página.";
 });
-
 client.on("message", (topic, message) => {
-  if (topic === TOPIC) updateUI(message.toString());
+  const payload = message.toString();
+  if (topic === TOPIC) {
+    if (payload === "ON" || payload === "OFF") updateUI(payload);
+  } else if (topic === SCHEDULE_TOPIC) {
+    if (scheduleDirty && payload !== serializeSchedules()) {
+      setScheduleStatus("Há alterações nesta página ainda não salvas. Toque em “Salvar programação” para enviá-las.", "warn");
+      return;
+    }
+    schedules = parseSchedules(payload);
+    scheduleLoaded = true;
+    scheduleDirty = false;
+    renderSchedules();
+    setScheduleStatus(
+      schedules.length
+        ? "Programação carregada do broker. A placa recebe quando estiver online."
+        : "Nenhuma programação salva ainda.",
+      schedules.length ? "ok" : ""
+    );
+  }
 });
 
-let ledOn = false;
 function toggleLed() {
   setLed(ledOn ? "OFF" : "ON");
 }
 function setLed(state) {
-  ledOn = state === "ON";
-  client.publish(TOPIC, state, { retain: true });
+  if (!client.connected) {
+    document.getElementById("conn").textContent = "Aguarde conectar ao broker para enviar o comando.";
+    return;
+  }
+  client.publish(TOPIC, state, { retain: true, qos: 1 });
   updateUI(state);
 }
-
 function updateUI(state) {
   const on = state === "ON";
   ledOn = on;
@@ -72,6 +172,139 @@ function updateUI(state) {
   btn.textContent = on ? "⏻ Desligar LED" : "⏻ Ligar LED";
   btn.className = "toggle " + (on ? "on" : "off");
 }
+
+function selectDays(days) {
+  document.querySelectorAll("#scheduleDays input").forEach(input => {
+    input.checked = days.includes(Number(input.value));
+  });
+}
+function addSchedule() {
+  const action = document.getElementById("scheduleAction").value;
+  const time = document.getElementById("scheduleTime").value;
+  const days = Array.from(document.querySelectorAll("#scheduleDays input:checked"))
+    .map(input => Number(input.value));
+
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) {
+    setScheduleStatus("Escolha um horário válido.", "warn");
+    return;
+  }
+  if (!days.length) {
+    setScheduleStatus("Marque pelo menos um dia da semana.", "warn");
+    return;
+  }
+
+  let added = 0;
+  days.forEach(day => {
+    const exists = schedules.some(item => item.day === day && item.time === time && item.action === action);
+    if (!exists && schedules.length < MAX_SCHEDULES) {
+      schedules.push({ day, time, action });
+      added++;
+    }
+  });
+  sortSchedules();
+  renderSchedules();
+
+  if (!added) {
+    setScheduleStatus(
+      schedules.length >= MAX_SCHEDULES
+        ? "Limite de 28 programações atingido."
+        : "Essa programação já está na lista.",
+      "warn"
+    );
+    return;
+  }
+  scheduleDirty = true;
+  setScheduleStatus("Programação adicionada. Toque em “Salvar programação” para enviar ao ESP32.", "warn");
+}
+function removeSchedule(index) {
+  schedules.splice(index, 1);
+  scheduleDirty = true;
+  renderSchedules();
+  setScheduleStatus("Programação excluída da lista. Toque em “Salvar programação” para confirmar.", "warn");
+}
+function sortSchedules() {
+  schedules.sort((a, b) =>
+    DAY_ORDER[a.day] - DAY_ORDER[b.day] ||
+    a.time.localeCompare(b.time) ||
+    a.action.localeCompare(b.action)
+  );
+}
+function renderSchedules() {
+  const container = document.getElementById("scheduleList");
+  if (!schedules.length) {
+    container.innerHTML = '<div class="empty">Nenhuma programação na lista.</div>';
+    return;
+  }
+  const list = document.createElement("ul");
+  list.className = "schedule-list";
+  schedules.forEach((item, index) => {
+    const li = document.createElement("li");
+    const info = document.createElement("div");
+    const when = document.createElement("div");
+    when.className = "when";
+    when.textContent = DAY_NAMES[item.day] + " às " + item.time;
+    const action = document.createElement("div");
+    action.className = item.action === "ON" ? "action-on" : "action-off";
+    action.textContent = item.action === "ON" ? "Ligar LED" : "Desligar LED";
+    info.append(when, action);
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.textContent = "Excluir";
+    remove.onclick = () => removeSchedule(index);
+    li.append(info, remove);
+    list.appendChild(li);
+  });
+  container.replaceChildren(list);
+}
+function serializeSchedules() {
+  return schedules.map(item => item.day + "|" + item.time + "|" + item.action).join(";");
+}
+function parseSchedules(payload) {
+  if (!payload.trim()) return [];
+  const parsed = [];
+  payload.split(";").forEach(entry => {
+    const match = entry.trim().match(/^([0-6])\|([01]\d|2[0-3]):([0-5]\d)\|(ON|OFF)$/);
+    if (!match) return;
+    const item = { day: Number(match[1]), time: match[2] + ":" + match[3], action: match[4] };
+    if (!parsed.some(old => old.day === item.day && old.time === item.time && old.action === item.action)) {
+      parsed.push(item);
+    }
+  });
+  schedules = parsed.slice(0, MAX_SCHEDULES);
+  sortSchedules();
+  return schedules;
+}
+function saveSchedule() {
+  if (!client.connected) {
+    setScheduleStatus("Sem conexão com o broker. Aguarde reconectar e tente salvar de novo.", "warn");
+    return;
+  }
+  const btn = document.getElementById("saveScheduleBtn");
+  btn.disabled = true;
+  btn.textContent = "Salvando...";
+  client.publish(SCHEDULE_TOPIC, serializeSchedules(), { retain: true, qos: 1 }, error => {
+    btn.disabled = false;
+    btn.textContent = "Salvar programação";
+    if (error) {
+      setScheduleStatus("Não foi possível salvar. Verifique a conexão e tente de novo.", "warn");
+      return;
+    }
+    scheduleDirty = false;
+    scheduleLoaded = true;
+    setScheduleStatus(
+      schedules.length
+        ? "Programação salva no broker ✅ A placa recebe e guarda quando estiver online."
+        : "Programação apagada no broker ✅ A placa limpa os horários quando estiver online.",
+      "ok"
+    );
+  });
+}
+function setScheduleStatus(text, kind) {
+  const el = document.getElementById("scheduleStatus");
+  el.textContent = text;
+  el.className = "schedule-status" + (kind ? " " + kind : "");
+}
+renderSchedules();
 </script>
 </body>
 </html>

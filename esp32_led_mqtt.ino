@@ -1,50 +1,182 @@
-// LED ESP32 controlado de qualquer lugar do mundo via MQTT
-// 1. Abra no Arduino IDE, instale a biblioteca PubSubClient
-// 2. Troque SEU_WIFI e SUA_SENHA abaixo
-// 3. Envie para o ESP32. O LED da placa (GPIO 2) vai acender/apagar
-//    conforme o comando da pagina hospedada no GitHub Pages.
-// Topico: fabioufmabacabal-rgb/led  |  Mensagens: ON / OFF
-
+// LED ESP32 com controle manual e temporizador semanal via MQTT
+// Pagina: https://fabioufmabacabal-rgb.github.io/irrigacao-esp32/led.html
+// Topico de comando:  fabioufmabacabal-rgb/led           (ON / OFF)
+// Topico de horarios: fabioufmabacabal-rgb/led/horarios
+// Formato dos horarios: dia|HH:MM|ON ou dia|HH:MM|OFF, separados por ;
+// Dias: 0=domingo, 1=segunda, 2=terca, 3=quarta, 4=quinta, 5=sexta, 6=sabado
+// Exemplo: 1|18:00|ON;1|22:00|OFF  (segunda liga 18:00 e desliga 22:00)
+//
+// Os horarios ficam salvos na memoria interna (NVS/Preferences) e executam
+// mesmo com a pagina fechada. A hora e sincronizada por NTP (America/Fortaleza,
+// UTC-3). Se a internet cair depois da sincronizacao, os horarios continuam
+// enquanto a placa estiver energizada. Se faltar energia, a placa precisa
+// reconectar ao Wi-Fi/internet para acertar a hora de novo (sem modulo RTC).
+//
+// Antes de enviar para a placa:
+// 1. Instale o suporte a placas ESP32 no Arduino IDE.
+// 2. Instale a biblioteca PubSubClient.
+// 3. Selecione a placa e a porta USB corretas.
+// 4. Envie o codigo e abra o Monitor Serial em 115200.
+//
+// Troque SEU_WIFI e SUA_SENHA abaixo apenas na sua copia local.
+// Nao coloque credenciais reais em repositorio publico.
 #include <WiFi.h>
 #include <PubSubClient.h>
+#include <Preferences.h>
+#include <time.h>
 
 const char* ssid = "SEU_WIFI";
 const char* password = "SUA_SENHA";
 const char* mqtt_server = "broker.hivemq.com";
 const int mqtt_port = 1883;
 const char* mqtt_topic = "fabioufmabacabal-rgb/led";
-const int LED_PIN = 2; // LED embutido da maioria das placas ESP32
+const char* schedule_topic = "fabioufmabacabal-rgb/led/horarios";
+const int LED_PIN = 2;  // LED embutido da maioria das placas ESP32
 
 WiFiClient espClient;
 PubSubClient client(espClient);
+Preferences preferences;
 
-void callback(char* topic, byte* payload, unsigned int length) {
-  String msg;
-  for (unsigned int i = 0; i < length; i++) msg += (char)payload[i];
-  msg.trim();
-  Serial.print("Comando recebido: ");
-  Serial.println(msg);
-  if (msg == "ON") {
-    digitalWrite(LED_PIN, HIGH);
-    Serial.println("LED ligado");
-  } else if (msg == "OFF") {
-    digitalWrite(LED_PIN, LOW);
-    Serial.println("LED desligado");
+String horarios = "";
+bool ledOn = false;
+bool timeConfigured = false;
+int lastRunMinuteKey = -1;
+unsigned long lastWiFiAttempt = 0;
+unsigned long lastMqttAttempt = 0;
+unsigned long lastScheduleCheck = 0;
+
+void aplicarLed(bool ligar, bool publicarEstado) {
+  ledOn = ligar;
+  digitalWrite(LED_PIN, ligar ? HIGH : LOW);
+  Serial.println(ligar ? "LED ligado" : "LED desligado");
+  if (publicarEstado && client.connected()) {
+    // Publica retido para a pagina refletir o estado. O callback apenas
+    // reaplica o mesmo estado, sem publicar de novo, entao nao cria loop.
+    client.publish(mqtt_topic, ligar ? "ON" : "OFF", true);
   }
 }
 
-void reconnect() {
-  while (!client.connected()) {
-    Serial.print("Conectando ao MQTT...");
-    String clientId = "esp32-led-" + String(random(0xffff), HEX);
-    if (client.connect(clientId.c_str())) {
-      Serial.println("conectado");
-      client.subscribe(mqtt_topic);
-    } else {
-      Serial.print("falhou, tentando de novo em 5s. Codigo: ");
-      Serial.println(client.state());
-      delay(5000);
+bool horariosValidos(const String& valor) {
+  if (valor.length() > 900) return false;
+  if (valor.length() == 0) return true;
+  int inicio = 0;
+  while (inicio < (int)valor.length()) {
+    int fim = valor.indexOf(';', inicio);
+    if (fim < 0) fim = valor.length();
+    String item = valor.substring(inicio, fim);
+    item.trim();
+    // d|HH:MM|ON (10) ou d|HH:MM|OFF (11)
+    if (item.length() < 10 || item.length() > 11) return false;
+    if (item[0] < '0' || item[0] > '6') return false;
+    if (item[1] != '|' || item[4] != ':' || item[7] != '|') return false;
+    for (int i = 2; i <= 6; i++) {
+      if (i == 4) continue;
+      if (item[i] < '0' || item[i] > '9') return false;
     }
+    int hora = item.substring(2, 4).toInt();
+    int minuto = item.substring(5, 7).toInt();
+    String acao = item.substring(8);
+    if (hora > 23 || minuto > 59) return false;
+    if (acao != "ON" && acao != "OFF") return false;
+    inicio = fim + 1;
+  }
+  return true;
+}
+
+void salvarHorarios(const String& novoValor) {
+  if (!horariosValidos(novoValor)) {
+    Serial.println("Horarios recebidos em formato invalido; ignorando.");
+    return;
+  }
+  if (novoValor == horarios) return;
+  horarios = novoValor;
+  preferences.begin("led-timer", false);
+  preferences.putString("horarios", horarios);
+  preferences.end();
+  lastRunMinuteKey = -1;  // Permite executar ja neste minuto, se for o caso.
+  Serial.print("Horarios salvos na placa: ");
+  Serial.println(horarios.length() ? horarios : "(nenhum)");
+}
+
+void callback(char* topic, byte* payload, unsigned int length) {
+  String msg;
+  msg.reserve(length);
+  for (unsigned int i = 0; i < length; i++) msg += (char)payload[i];
+  msg.trim();
+
+  if (strcmp(topic, schedule_topic) == 0) {
+    salvarHorarios(msg);
+    return;
+  }
+  if (strcmp(topic, mqtt_topic) == 0) {
+    Serial.print("Comando recebido: ");
+    Serial.println(msg);
+    if (msg == "ON") aplicarLed(true, false);
+    else if (msg == "OFF") aplicarLed(false, false);
+  }
+}
+
+void iniciarWiFi() {
+  WiFi.mode(WIFI_STA);
+  WiFi.begin(ssid, password);
+  lastWiFiAttempt = millis();
+}
+
+void configurarHora() {
+  // America/Fortaleza: UTC-3, sem horario de verao.
+  configTime(-3 * 3600, 0, "pool.ntp.org", "time.nist.gov");
+  timeConfigured = true;
+  Serial.println("Sincronizando hora por NTP (America/Fortaleza)...");
+}
+
+void tentarMQTT() {
+  if (WiFi.status() != WL_CONNECTED || client.connected()) return;
+  if (millis() - lastMqttAttempt < 5000) return;
+  lastMqttAttempt = millis();
+  Serial.print("Conectando ao MQTT...");
+  String clientId = "esp32-led-" + String((uint32_t)ESP.getEfuseMac(), HEX);
+  if (client.connect(clientId.c_str())) {
+    Serial.println(" conectado");
+    client.subscribe(mqtt_topic, 1);
+    client.subscribe(schedule_topic, 1);
+    Serial.println("Escutando comando e horarios.");
+  } else {
+    Serial.print(" falhou. Codigo: ");
+    Serial.println(client.state());
+  }
+}
+
+void verificarHorarios() {
+  if (millis() - lastScheduleCheck < 500) return;
+  lastScheduleCheck = millis();
+  if (horarios.length() == 0) return;
+
+  struct tm agora;
+  if (!getLocalTime(&agora, 0)) return;       // Hora ainda nao sincronizada.
+  if (agora.tm_year + 1900 < 2024) return;    // Relogio ainda nao acertado.
+
+  int minuteKey = agora.tm_wday * 1440 + agora.tm_hour * 60 + agora.tm_min;
+  if (minuteKey == lastRunMinuteKey) return;
+  lastRunMinuteKey = minuteKey;
+
+  int inicio = 0;
+  while (inicio < (int)horarios.length()) {
+    int fim = horarios.indexOf(';', inicio);
+    if (fim < 0) fim = horarios.length();
+    String item = horarios.substring(inicio, fim);
+    item.trim();
+    if (item.length() >= 10) {
+      int dia = item[0] - '0';
+      int hora = item.substring(2, 4).toInt();
+      int minuto = item.substring(5, 7).toInt();
+      String acao = item.substring(8);
+      if (dia == agora.tm_wday && hora == agora.tm_hour && minuto == agora.tm_min) {
+        Serial.print("Temporizador executando: ");
+        Serial.println(item);
+        aplicarLed(acao == "ON", true);
+      }
+    }
+    inicio = fim + 1;
   }
 }
 
@@ -53,21 +185,48 @@ void setup() {
   pinMode(LED_PIN, OUTPUT);
   digitalWrite(LED_PIN, LOW);
 
-  WiFi.begin(ssid, password);
-  Serial.print("Conectando ao WiFi");
-  while (WiFi.status() != WL_CONNECTED) {
+  preferences.begin("led-timer", true);
+  horarios = preferences.getString("horarios", "");
+  preferences.end();
+  if (!horariosValidos(horarios)) horarios = "";
+  Serial.print("Horarios guardados na placa: ");
+  Serial.println(horarios.length() ? horarios : "(nenhum)");
+
+  iniciarWiFi();
+  Serial.print("Conectando ao Wi-Fi");
+  unsigned long inicioEspera = millis();
+  while (WiFi.status() != WL_CONNECTED && millis() - inicioEspera < 20000) {
     delay(500);
     Serial.print(".");
   }
-  Serial.println("\nWiFi conectado");
-  Serial.print("IP: ");
-  Serial.println(WiFi.localIP());
+  Serial.println();
+  if (WiFi.status() == WL_CONNECTED) {
+    Serial.print("Wi-Fi conectado. IP: ");
+    Serial.println(WiFi.localIP());
+    configurarHora();
+  } else {
+    Serial.println("Wi-Fi ainda nao conectou; tentando de novo no loop.");
+  }
 
   client.setServer(mqtt_server, mqtt_port);
   client.setCallback(callback);
+  client.setBufferSize(1024);  // Espaco para a programacao semanal.
+  client.setKeepAlive(60);
 }
 
 void loop() {
-  if (!client.connected()) reconnect();
+  // Temporizador primeiro: executa mesmo sem internet, depois da hora
+  // sincronizada e enquanto a placa estiver energizada.
+  verificarHorarios();
+
+  if (WiFi.status() != WL_CONNECTED) {
+    if (millis() - lastWiFiAttempt >= 15000) {
+      Serial.println("Tentando reconectar ao Wi-Fi...");
+      iniciarWiFi();
+    }
+  } else {
+    if (!timeConfigured) configurarHora();
+    tentarMQTT();
+  }
   client.loop();
 }
