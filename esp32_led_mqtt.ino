@@ -2,6 +2,8 @@
 // Pagina: https://fabioufmabacabal-rgb.github.io/irrigacao-esp32/led.html
 // Topico de comando:  fabioufmabacabal-rgb/led           (ON / OFF)
 // Topico de horarios: fabioufmabacabal-rgb/led/horarios
+// Topico de status:   fabioufmabacabal-rgb/led/status      (online / offline)
+// Topico de confirmacao: fabioufmabacabal-rgb/led/confirmacao (ligado / desligado)
 // Formato novo:  dia|HH:MM:SS|ON ou dia|HH:MM:SS|OFF, separados por ;
 // Formato antigo dia|HH:MM|ON/OFF tambem e aceito (segundos = 00).
 // Dias: 0=domingo, 1=segunda, 2=terca, 3=quarta, 4=quinta, 5=sexta, 6=sabado
@@ -44,6 +46,8 @@ const char* mqtt_server = "broker.hivemq.com";
 const int mqtt_port = 1883;
 const char* mqtt_topic = "fabioufmabacabal-rgb/led";
 const char* schedule_topic = "fabioufmabacabal-rgb/led/horarios";
+const char* status_topic = "fabioufmabacabal-rgb/led/status";
+const char* confirm_topic = "fabioufmabacabal-rgb/led/confirmacao";
 const int LED_PIN = 2;  // LED embutido da maioria das placas ESP32
 
 const int MAX_COMANDOS = 56;          // 4 periodos/dia x 7 dias x ON/OFF
@@ -79,6 +83,9 @@ void aplicarLed(bool ligar, bool publicarEstado) {
   ledOn = ligar;
   digitalWrite(LED_PIN, ligar ? HIGH : LOW);
   Serial.println(ligar ? "LED/carga ligado" : "LED/carga desligado");
+  if (client.connected()) {
+    client.publish(confirm_topic, ligar ? "ligado" : "desligado", true);
+  }
   if (publicarEstado && client.connected()) {
     // Publica retido para a pagina refletir o estado. O callback apenas
     // reaplica o mesmo estado, sem publicar de novo, entao nao cria loop.
@@ -379,8 +386,10 @@ void tentarMQTT() {
   lastMqttAttempt = millis();
   Serial.print("Conectando ao MQTT...");
   String clientId = "esp32-led-" + String((uint32_t)ESP.getEfuseMac(), HEX);
-  if (client.connect(clientId.c_str())) {
+  if (client.connect(clientId.c_str(), status_topic, 1, true, "offline")) {
     Serial.println(" conectado");
+    client.publish(status_topic, "online", true);
+    client.publish(confirm_topic, ledOn ? "ligado" : "desligado", true);
     client.subscribe(mqtt_topic, 1);
     client.subscribe(schedule_topic, 1);
     Serial.println("Escutando comando e horarios.");

@@ -26,6 +26,11 @@ h1{margin:14px 0 8px;font-size:clamp(32px,6vw,52px);line-height:1.02;letter-spac
 .status.on{color:var(--amber)}
 .status.off{color:#e2e8f0}
 .device-help{color:var(--muted);line-height:1.45;margin:0}
+.board-status{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.board-pill{display:inline-flex;align-items:center;gap:7px;padding:8px 11px;border-radius:999px;background:#0b1728;border:1px solid var(--line);color:#cbd5e1;font-size:13px;font-weight:800}
+.board-pill.online{color:#86efac;border-color:#24543d;background:#0d2b1d}
+.board-pill.offline{color:#fca5a5;border-color:#7f1d1d;background:#2b0d0d}
+.board-pill.confirmed{color:#fde68a;border-color:#854d0e;background:#2a2107}
 button{width:100%;padding:16px;border:0;border-radius:14px;font-size:17px;font-weight:800;cursor:pointer;margin-top:10px;transition:transform .15s,filter .15s,background .15s}
 button:hover:not(:disabled){filter:brightness(1.08);transform:translateY(-1px)}
 button:focus-visible,input:focus-visible{outline:3px solid #38bdf8;outline-offset:2px}
@@ -84,6 +89,10 @@ input[type=time],input[type=number]{width:100%;margin-top:6px;padding:11px;borde
         <div class="device-label">Carga controlada</div>
         <div id="status" class="status off">Carga desligada</div>
         <p class="device-help">Use o botão para ligar ou desligar agora, sem alterar a programação semanal.</p>
+        <div class="board-status" aria-live="polite">
+          <span id="espStatus" class="board-pill">⚪ Placa: verificando...</span>
+          <span id="confirmStatus" class="board-pill">Confirmação: aguardando...</span>
+        </div>
       </div>
     </div>
     <div>
@@ -118,6 +127,8 @@ input[type=time],input[type=number]{width:100%;margin-top:6px;padding:11px;borde
 <script>
 const TOPIC = "fabioufmabacabal-rgb/led";
 const SCHEDULE_TOPIC = "fabioufmabacabal-rgb/led/horarios";
+const STATUS_TOPIC = "fabioufmabacabal-rgb/led/status";
+const CONFIRM_TOPIC = "fabioufmabacabal-rgb/led/confirmacao";
 const MAX_PERIODS_PER_DAY = 4;
 const MAX_SCHEDULES = 56; // 4 períodos/dia x 7 dias x ligar/desligar. Novo formato: dia|HH:MM:SS|ON ou dia|HH:MM:SS|OFF, separados por ; (máx. 811 caracteres)
 const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d:[0-5]\d$/;
@@ -134,7 +145,7 @@ const client = mqtt.connect("wss://broker.hivemq.com:8884/mqtt", { keepalive: 60
 
 client.on("connect", () => {
   document.getElementById("conn").textContent = "Conectado e pronto para uso";
-  client.subscribe([TOPIC, SCHEDULE_TOPIC], { qos: 1 });
+  client.subscribe([TOPIC, SCHEDULE_TOPIC, STATUS_TOPIC, CONFIRM_TOPIC], { qos: 1 });
   if (!scheduleLoaded) {
     setScheduleStatus("Conectado. Carregando programação salva...", "");
     clearTimeout(scheduleLoadTimer);
@@ -157,7 +168,23 @@ client.on("error", () => {
 });
 client.on("message", (topic, message) => {
   const payload = message.toString();
-  if (topic === TOPIC) {
+  if (topic === STATUS_TOPIC) {
+    const el = document.getElementById("espStatus");
+    if (payload === "online") {
+      el.textContent = "🟢 Placa online";
+      el.className = "board-pill online";
+    } else if (payload === "offline") {
+      el.textContent = "🔴 Placa offline";
+      el.className = "board-pill offline";
+    }
+  } else if (topic === CONFIRM_TOPIC) {
+    const el = document.getElementById("confirmStatus");
+    if (payload === "ligado" || payload === "desligado") {
+      el.textContent = "✓ Confirmado pela placa: " + payload;
+      el.className = "board-pill confirmed";
+      updateUI(payload === "ligado" ? "ON" : "OFF");
+    }
+  } else if (topic === TOPIC) {
     if (payload === "ON" || payload === "OFF") updateUI(payload);
   } else if (topic === SCHEDULE_TOPIC) {
     if (scheduleDirty && payload !== serializePeriods()) {
@@ -188,6 +215,9 @@ function setLed(state) {
     return;
   }
   client.publish(TOPIC, state, { retain: true, qos: 1 });
+  const confirmEl = document.getElementById("confirmStatus");
+  confirmEl.textContent = "Comando enviado, aguardando confirmação...";
+  confirmEl.className = "board-pill";
   updateUI(state);
 }
 function updateUI(state) {
