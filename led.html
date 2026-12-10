@@ -16,6 +16,8 @@ h1{margin:14px 0 8px;font-size:clamp(32px,6vw,52px);line-height:1.02;letter-spac
 .subtitle{margin:0;color:var(--muted);font-size:17px;line-height:1.55;max-width:680px}
 .hero-note{color:#cbd5e1;background:#ffffff10;border:1px solid var(--line);border-radius:16px;padding:14px 16px;min-width:210px;line-height:1.45}
 .hero-note strong{display:block;color:#fff;margin-bottom:3px}
+.clock{font-size:42px;font-weight:850;letter-spacing:.02em;color:#fff;line-height:1.1;font-variant-numeric:tabular-nums}
+.clock-date{color:var(--muted);font-size:14px;margin:2px 0 12px;text-transform:capitalize}
 .card{background:linear-gradient(180deg,#122238,#0d1a2b);border:1px solid var(--line);border-radius:24px;padding:24px;box-shadow:0 24px 60px #0008}
 .control-card{display:grid;grid-template-columns:1fr 320px;gap:24px;align-items:center}
 .device{display:flex;gap:18px;align-items:center}
@@ -79,7 +81,7 @@ input[type=time],input[type=number]{width:100%;margin-top:6px;padding:11px;borde
       <h1>Automação simples,<br>do seu jeito.</h1>
       <p class="subtitle">Ligue, desligue e programe horários para cargas como irrigação, iluminação ou alimentador — cada dia da semana do seu jeito.</p>
     </div>
-    <div class="hero-note"><strong>Programação na placa</strong>Depois de salvar e sincronizar a hora, os horários executam mesmo sem internet, enquanto a placa estiver energizada.</div>
+    <div class="hero-note"><div id="clock" class="clock">--:--:--</div><div id="clockDate" class="clock-date"></div><strong>Programação na placa</strong>Depois de salvar e sincronizar a hora, os horários executam mesmo sem internet, enquanto a placa estiver energizada.</div>
   </header>
 
   <section class="card control-card" aria-label="Controle manual">
@@ -125,6 +127,8 @@ input[type=time],input[type=number]{width:100%;margin-top:6px;padding:11px;borde
 </main>
 
 <script>
+function updateClock(){const now=new Date();document.getElementById("clock").textContent=now.toLocaleTimeString("pt-BR",{hour12:false});document.getElementById("clockDate").textContent=now.toLocaleDateString("pt-BR",{weekday:"long",day:"numeric",month:"long",year:"numeric"});}
+updateClock();setInterval(updateClock,1000);
 const TOPIC = "fabioufmabacabal-rgb/led";
 const SCHEDULE_TOPIC = "fabioufmabacabal-rgb/led/horarios";
 const STATUS_TOPIC = "fabioufmabacabal-rgb/led/status";
