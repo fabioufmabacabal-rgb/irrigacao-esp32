@@ -78,7 +78,9 @@ const char* NOME_MDNS = "restaurante";
 // reconectar sozinho. Quando a rede volta, a de emergência desliga.
 const char* AP_EMERGENCIA_NOME = "Restaurante-Config";
 
-const int   NUM_MESAS = 20;                    // mesas na grade do garçom (Mesa 1..20)
+const int   NUM_MESAS = 20;                    // mesas na grade do garçom (Mesa 1..20);
+                                               // se mudar aqui, mude também o
+                                               // TOTAL_MESAS no JS da PAGINA_GARCOM
 const int   PINO_BUZZER = 25;                  // buzzer (opcional)
 const int   PINO_LED    = 26;                  // LED de aviso (opcional)
 const bool  USAR_BUZZER_LED = true;            // false desliga o aviso físico
@@ -231,8 +233,11 @@ const char PAGINA_INICIAL[] PROGMEM = R"HTML(
 // garçom — o cliente não tem acesso. Primeiro ele escolhe a mesa na
 // grade (Mesa 1..NUM_MESAS), depois a quantidade de pratos, monta o
 // pedido no cardápio e envia. Vários garçons podem usar ao mesmo
-// tempo, cada um no seu aparelho. O %NUM_MESAS% é trocado pela
-// constante NUM_MESAS ao servir a página.
+// tempo, cada um no seu aparelho. O número de mesas vai embutido
+// no JS da página (TOTAL_MESAS, manter igual ao NUM_MESAS do topo)
+// pra página ser servida direto da PROGMEM com send_P, sem copiar
+// pra RAM — copiar a página inteira pra uma String pode estourar/
+// fragmentar a RAM e entregar a página truncada no celular.
 const char PAGINA_GARCOM[] PROGMEM = R"HTML(
 <!DOCTYPE html>
 <html lang="pt-BR">
@@ -358,7 +363,7 @@ const char PAGINA_GARCOM[] PROGMEM = R"HTML(
 </div>
 
 <script>
-const TOTAL_MESAS = %NUM_MESAS%;  // vem da constante NUM_MESAS do sketch
+const TOTAL_MESAS = 20;  // manter igual ao NUM_MESAS do topo do sketch
 let itens = [];
 let carrinho = {}; // indice -> quantidade
 let pratos = 1;    // quantidade de pratos/pessoas na mesa
@@ -2286,15 +2291,12 @@ void setup() {
   }
 
   // Páginas
-  auto paginaGarcom = []() {
-    String pagina = FPSTR(PAGINA_GARCOM);
-    pagina.replace("%NUM_MESAS%", String(NUM_MESAS));
-    server.send(200, "text/html", pagina);
-  };
   server.on("/", HTTP_GET, []() {               // página inicial: escolha da estação
     server.send_P(200, "text/html", PAGINA_INICIAL);
   });
-  server.on("/garcom", HTTP_GET, paginaGarcom);  // tela do garçom
+  server.on("/garcom", HTTP_GET, []() {          // tela do garçom
+    server.send_P(200, "text/html", PAGINA_GARCOM);
+  });
   server.on("/cozinha", HTTP_GET, []() {
     server.send_P(200, "text/html", PAGINA_COZINHA);
   });
