@@ -23,6 +23,8 @@
   .descricao{font-size:16px;margin-top:5px;opacity:.94;line-height:1.3}
   .garcom{background:#b33a00}.cozinha{background:#1e8449}.churrasco{background:#922b21}
   .admin{background:#2e4053}.impressora{background:#6c3483}.relatorio{background:#117a65}
+  .link-sistema{max-width:620px;margin:22px auto 0;text-align:center;font-size:18px;color:#6b5540;line-height:1.5}
+  .link-sistema a{color:#8b2500;font-weight:bold;font-size:21px}
   h2.titulo{font-size:26px;color:#8b2500;margin:6px 0 14px}
   h3.categoria{margin:22px 0 10px;color:#8b2500;font-size:20px}
   .mesas{display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:10px;margin:12px 0}
@@ -425,7 +427,9 @@ function telaInicio(){
       return '<a class="estacao ' + e[0] + '" href="#' + e[0] + '">' +
         '<span class="icone">' + e[1] + '</span><span><span class="nome">' + e[2] +
         '</span><span class="descricao">' + e[3] + "</span></span></a>";
-    }).join("") + "</div>";
+    }).join("") + "</div>" +
+    '<p class="link-sistema">🔗 Link do sistema:<br>' +
+    '<a href="https://tinyurl.com/espaco-grill">tinyurl.com/espaco-grill</a></p>';
 }
 
 /* ---------- Garçom ---------- */

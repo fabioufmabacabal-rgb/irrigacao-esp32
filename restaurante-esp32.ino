@@ -235,6 +235,8 @@ const char PAGINA_INICIAL[] PROGMEM = R"HTML(
   .admin{background:#3f4a63}
   .impressora{background:#6b3fa0}
   footer{max-width:620px;margin:24px auto 0;text-align:center;font-size:15px;line-height:1.45;color:#6b5540}
+  .link-sistema{max-width:620px;margin:22px auto 0;text-align:center;font-size:18px;color:#6b5540;line-height:1.5}
+  .link-sistema a{color:#8b2500;font-weight:bold;font-size:21px}
   @media (min-width:760px){main{grid-template-columns:1fr 1fr}header h1{font-size:40px}}
 </style>
 </head>
@@ -265,6 +267,7 @@ const char PAGINA_INICIAL[] PROGMEM = R"HTML(
     <span><span class="nome">Impressora</span><span class="descricao" style="display:block">Imprimir pedidos na térmica</span></span>
   </a>
 </main>
+<p class="link-sistema">🔗 Link do sistema:<br><a href="https://tinyurl.com/espaco-grill">tinyurl.com/espaco-grill</a></p>
 <footer>Cada aparelho usa só a sua tela: garçom, cozinha, churrasqueiro ou administração.</footer>
 </body>
 </html>
