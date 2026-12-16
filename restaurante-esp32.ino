@@ -139,19 +139,34 @@ unsigned long avisoAteMs = 0;
 // que estiver salvo no LittleFS, editável pela página /admin)
 const char CARDAPIO_PADRAO[] PROGMEM = R"JSON(
 {"itens":[
- {"nome":"Prato feito (arroz, feijão, bife e salada)","preco":22.00,"categoria":"Pratos","disponivel":true},
- {"nome":"Frango grelhado com legumes","preco":24.50,"categoria":"Pratos","disponivel":true},
- {"nome":"Peixe frito com pirão","preco":28.00,"categoria":"Pratos","disponivel":true},
- {"nome":"Macarronada da casa","preco":20.00,"categoria":"Pratos","disponivel":true},
- {"nome":"Picanha na brasa","preco":45.00,"categoria":"Churrasco","disponivel":true},
- {"nome":"Alcatra na brasa","preco":38.00,"categoria":"Churrasco","disponivel":true},
- {"nome":"Fraldinha na brasa","preco":38.00,"categoria":"Churrasco","disponivel":true},
- {"nome":"Linguiça toscana na brasa","preco":22.00,"categoria":"Churrasco","disponivel":true},
- {"nome":"Frango na brasa","preco":26.00,"categoria":"Churrasco","disponivel":true},
- {"nome":"Coração de frango na brasa","preco":20.00,"categoria":"Churrasco","disponivel":true},
- {"nome":"Arroz baião","preco":18.00,"categoria":"Acompanhamentos","disponivel":true},
- {"nome":"Porção de batata frita","preco":15.00,"categoria":"Porções","disponivel":true},
- {"nome":"Porção de calabresa acebolada","preco":18.00,"categoria":"Porções","disponivel":true},
+ {"nome":"Alcatra","preco":30.00,"categoria":"Churrasco","disponivel":true},
+ {"nome":"Coxinha da asa","preco":30.00,"categoria":"Churrasco","disponivel":true},
+ {"nome":"Porco","preco":30.00,"categoria":"Churrasco","disponivel":true},
+ {"nome":"Toscana","preco":30.00,"categoria":"Churrasco","disponivel":true},
+ {"nome":"Misto (duas opções de carne)","preco":40.00,"categoria":"Churrasco","disponivel":true},
+ {"nome":"Mistão (três opções de carne)","preco":45.00,"categoria":"Churrasco","disponivel":true},
+ {"nome":"Filé com bacon","preco":40.00,"categoria":"Churrasco","disponivel":true},
+ {"nome":"Picanha","preco":60.00,"categoria":"Churrasco","disponivel":true},
+ {"nome":"Arroz (baião ou cuxá)","preco":7.00,"categoria":"Porções Extras","disponivel":true},
+ {"nome":"Farofa","preco":3.00,"categoria":"Porções Extras","disponivel":true},
+ {"nome":"Vinagrete","preco":3.00,"categoria":"Porções Extras","disponivel":true},
+ {"nome":"Purê","preco":3.00,"categoria":"Porções Extras","disponivel":true},
+ {"nome":"Toscana (unidade)","preco":4.00,"categoria":"Porções Extras","disponivel":true},
+ {"nome":"Coxinha da asa (unidade)","preco":5.00,"categoria":"Porções Extras","disponivel":true},
+ {"nome":"Cebola assada (unidade)","preco":4.00,"categoria":"Porções Extras","disponivel":true},
+ {"nome":"Batata frita","preco":18.00,"categoria":"Petiscos","disponivel":true},
+ {"nome":"Alcatra (petisco)","preco":25.00,"categoria":"Petiscos","disponivel":true},
+ {"nome":"Porco (petisco)","preco":25.00,"categoria":"Petiscos","disponivel":true},
+ {"nome":"Coxinha da asa (petisco)","preco":25.00,"categoria":"Petiscos","disponivel":true},
+ {"nome":"Toscana (petisco)","preco":25.00,"categoria":"Petiscos","disponivel":true},
+ {"nome":"Misto (petisco, duas opções)","preco":32.00,"categoria":"Petiscos","disponivel":true},
+ {"nome":"Mistão (petisco, três opções)","preco":38.00,"categoria":"Petiscos","disponivel":true},
+ {"nome":"Filé com fritas","preco":60.00,"categoria":"Petiscos","disponivel":true},
+ {"nome":"Frango à passarinho","preco":25.00,"categoria":"Petiscos","disponivel":true},
+ {"nome":"Macarronada de carne ou frango (M)","preco":30.00,"categoria":"Lanches","disponivel":true},
+ {"nome":"Brotinho à moda","preco":12.00,"categoria":"Lanches","disponivel":true},
+ {"nome":"Brotinho de frango","preco":14.00,"categoria":"Lanches","disponivel":true},
+ {"nome":"Adicional (lanche)","preco":3.00,"categoria":"Lanches","disponivel":true},
  {"nome":"Amstel 600ml","preco":9.00,"categoria":"Cervejas","disponivel":true},
  {"nome":"Devassa 600ml","preco":9.00,"categoria":"Cervejas","disponivel":true},
  {"nome":"Long neck (Corona, Stella e outras)","preco":10.00,"categoria":"Cervejas","disponivel":true},
@@ -179,9 +194,7 @@ const char CARDAPIO_PADRAO[] PROGMEM = R"JSON(
  {"nome":"Refrigerante lata","preco":6.00,"categoria":"Refrigerantes","disponivel":true},
  {"nome":"Refrigerante 1 litro","preco":10.00,"categoria":"Refrigerantes","disponivel":true},
  {"nome":"Refrigerante retornável 1L","preco":10.00,"categoria":"Refrigerantes","disponivel":true},
- {"nome":"Red Bull","preco":12.00,"categoria":"Refrigerantes","disponivel":true},
- {"nome":"Pudim de leite","preco":9.00,"categoria":"Sobremesas","disponivel":true},
- {"nome":"Mousse de maracujá","preco":8.50,"categoria":"Sobremesas","disponivel":true}
+ {"nome":"Red Bull","preco":12.00,"categoria":"Refrigerantes","disponivel":true}
 ]}
 )JSON";
 
@@ -200,7 +213,7 @@ const char PAGINA_INICIAL[] PROGMEM = R"HTML(
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Restaurante — Escolha sua tela</title>
+<title>Espaço Grill — Escolha sua tela</title>
 <style>
   *{box-sizing:border-box;margin:0;padding:0}
   body{font-family:Arial,Helvetica,sans-serif;background:#fff8f0;color:#3a2a1a;min-height:100vh;padding:22px 16px 30px}
@@ -224,7 +237,7 @@ const char PAGINA_INICIAL[] PROGMEM = R"HTML(
 </head>
 <body>
 <header>
-  <h1>🍽️ Restaurante</h1>
+  <h1>🍽️ Espaço Grill</h1>
   <p>Escolha a sua tela. Depois, salve o endereço nos favoritos ou na tela inicial deste aparelho.</p>
 </header>
 <main>
