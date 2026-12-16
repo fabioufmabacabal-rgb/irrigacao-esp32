@@ -69,7 +69,12 @@
   .resumo .valor{font-size:28px;font-weight:bold;color:#8b2500}
   .resumo .rotulo{color:#8a6d4f;margin-top:4px}
   @media(max-width:640px){.admin-item{grid-template-columns:1fr 1fr}.nome{font-size:25px}}
-  @media print{nav,header,.nao-imprimir{display:none!important}body{background:#fff}.ticket{box-shadow:none;border:none}}
+  .ativar-som-overlay{position:fixed;inset:0;background:rgba(20,12,6,.88);z-index:1000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:24px;text-align:center}
+  .ativar-som-btn{background:#27ae60;color:#fff;border:none;border-radius:18px;padding:28px 36px;font-size:28px;font-weight:bold;cursor:pointer;box-shadow:0 8px 30px rgba(0,0,0,.45);animation:pulsar-som 1.2s ease-in-out infinite;max-width:92vw}
+  .ativar-som-btn:active{background:#1e8449}
+  @keyframes pulsar-som{50%{transform:scale(1.05)}}
+  .ativar-som-overlay p{color:#fff;font-size:18px;max-width:480px}
+  @media print{nav,header,.nao-imprimir,.ativar-som-overlay{display:none!important}body{background:#fff}.ticket{box-shadow:none;border:none}}
 </style>
 </head>
 <body>
@@ -86,6 +91,11 @@
   <a href="#impressora" data-tela="impressora">🖨️ Impressora</a>
   <a href="#relatorio" data-tela="relatorio">📊 Relatório</a>
 </nav>
+<!-- O navegador bloqueia som automático: este botão libera o bip -->
+<div class="ativar-som-overlay oculto" id="ativar-som">
+  <button class="ativar-som-btn" onclick="ativarSom()">🔊 Toque aqui para ativar o som</button>
+  <p id="ativar-som-texto">Assim o bip toca quando chegar pedido ou chamarem você.</p>
+</div>
 <main>
   <section id="tela-inicio"></section>
   <section id="tela-garcom" class="oculto"></section>
@@ -177,6 +187,70 @@ function itensHtml(p){
     return "<li><b>" + i.qtd + "×</b> " + esc(i.nome) + "</li>";
   }).join("") + "</ul>" + (p.obs ? '<div class="obs">Obs.: ' + esc(p.obs) + "</div>" : "");
 }
+
+/* ---------- Som (bip) ---------- */
+// O navegador só libera áudio depois que a pessoa toca na tela.
+// Por isso as telas Garçom, Cozinha e Churrasco abrem com o botão
+// grande "Toque aqui para ativar o som": o toque fecha a tela
+// primeiro e só depois tenta liberar o áudio — se o navegador
+// bloquear, o resto funciona normal, só sem bip.
+var audioCtx = null;
+var somAtivado = false;
+var TELAS_COM_SOM = {garcom:"Assim o bip toca quando a cozinha chamar pra buscar o prato.",
+                     cozinha:"Assim o bip toca quando chegar pedido novo ou o churrasco ficar pronto.",
+                     churrasco:"Assim o bip toca quando chegar pedido novo com carne."};
+
+function apitar(freq, vezes){
+  if (!somAtivado || !audioCtx) return;
+  try {
+    if (audioCtx.state === "suspended") audioCtx.resume();
+    for (var i = 0; i < (vezes || 3); i++){
+      (function(atraso){
+        var t = audioCtx.currentTime + atraso;
+        var osc = audioCtx.createOscillator();
+        var ganho = audioCtx.createGain();
+        osc.type = "sine";
+        osc.frequency.value = freq || 880;
+        ganho.gain.setValueAtTime(0.0001, t);
+        ganho.gain.exponentialRampToValueAtTime(0.5, t + 0.02);
+        ganho.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
+        osc.connect(ganho);
+        ganho.connect(audioCtx.destination);
+        osc.start(t);
+        osc.stop(t + 0.25);
+      })(i * 0.28);
+    }
+  } catch (e) {}
+}
+function ativarSom(){
+  // Fecha a tela primeiro: o botão nunca trava a página.
+  somAtivado = true;
+  var overlay = document.getElementById("ativar-som");
+  if (overlay) overlay.classList.add("oculto");
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === "suspended") audioCtx.resume();
+    apitar(880, 3);  // bip de teste: a pessoa ouve que o som liberou
+  } catch (e) {}
+}
+function atualizarOverlaySom(){
+  var overlay = document.getElementById("ativar-som");
+  if (!overlay) return;
+  var texto = TELAS_COM_SOM[telaAtual()];
+  if (texto && !somAtivado){
+    document.getElementById("ativar-som-texto").textContent = texto;
+    overlay.classList.remove("oculto");
+  } else {
+    overlay.classList.add("oculto");
+  }
+}
+// Se o navegador suspender o áudio (tela apagada, troca de aba),
+// qualquer toque seguinte retoma o contexto.
+document.addEventListener("click", function(){
+  try {
+    if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
+  } catch (e) {}
+});
 
 /* ---------- Início ---------- */
 function telaInicio(){
@@ -522,11 +596,39 @@ function desenhar(){
   });
   ({inicio:telaInicio, garcom:telaGarcom, cozinha:telaCozinha, churrasco:telaChurrasco,
     admin:telaAdmin, impressora:telaImpressora, relatorio:telaRelatorio})[atual]();
+  atualizarOverlaySom();
 }
 window.addEventListener("hashchange", desenhar);
 window.addEventListener("storage", function(e){
   if (e.key !== CHAVE) return;
+  var anterior = estado;
   try { estado = JSON.parse(e.newValue) || estado; } catch (err) {}
+  // Bip nas outras abas/telas ao detectar a mudança relevante.
+  // O evento storage não dispara na aba que fez a ação, então
+  // quem agiu não ouve o próprio bip, e não há loop.
+  try {
+    var antes = {};
+    anterior.pedidos.forEach(function(p){ antes[p.numero] = p; });
+    var tela = telaAtual();
+    var apitou = false;
+    estado.pedidos.forEach(function(p){
+      var a = antes[p.numero];
+      if (apitou) return;
+      if (!a && p.estado === "pendente"){
+        // Pedido novo: avisa cozinha (e churrasco, se tiver carne)
+        var temCarne = p.itens.some(function(i){ return i.categoria === "Churrasco"; });
+        if (tela === "cozinha" || (tela === "churrasco" && temCarne)){
+          apitar(880, 3); apitou = true;
+        }
+      } else if (a && !a.churrascoFeito && p.churrascoFeito && tela === "cozinha"){
+        // Churrasco despachado: cozinha prepara o arroz
+        apitar(660, 2); apitou = true;
+      } else if (a && a.estado === "pendente" && p.estado === "pronto" && tela === "garcom"){
+        // Pronto pra buscar: avisa o garçom
+        apitar(1175, 3); apitou = true;
+      }
+    });
+  } catch (err) {}
   desenhar();
 });
 salvar();
