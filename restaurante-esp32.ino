@@ -296,6 +296,10 @@ const char PAGINA_GARCOM[] PROGMEM = R"HTML(
   .grade-mesas{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:12px;margin:0 14px}
   .mesa-btn{padding:22px 6px;border:2px solid #e0c9a6;border-radius:14px;background:#fff;font-size:19px;font-weight:bold;color:#8b2500;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.06)}
   .mesa-btn:active{background:#e67e22;color:#fff}
+  .mesa-btn.ocupada{background:#c0392b;border-color:#922b21;color:#fff}
+  .mesa-btn.ocupada:active{background:#922b21;color:#fff}
+  .mesa-btn small{display:block;font-size:13px;font-weight:bold;margin-top:5px;line-height:1.25}
+  .mesas-ocupadas{margin:0 14px;background:#fdedec;border:2px solid #e6b0aa;color:#922b21;border-radius:12px;padding:12px 14px;font-size:18px;font-weight:bold;text-align:center}
   .barra-mesa{display:flex;align-items:center;gap:12px;margin:14px}
   .voltar{padding:12px 18px;border:2px solid #e0c9a6;border-radius:10px;background:#fff;font-size:16px;font-weight:bold;color:#8b2500;cursor:pointer}
   .mesa-atual{font-size:26px;font-weight:bold;color:#8b2500}
@@ -362,7 +366,8 @@ const char PAGINA_GARCOM[] PROGMEM = R"HTML(
 <!-- Passo 1: escolher a mesa -->
 <div id="tela-mesas">
   <h2 class="titulo-mesas">Qual é a mesa?</h2>
-  <div class="grade-mesas" id="grade-mesas"></div>
+  <div class="mesas-ocupadas" id="mesas-ocupadas">🔴 Mesas ocupadas: 0 de 20</div>
+  <div class="grade-mesas" id="grade-mesas" style="margin-top:12px"></div>
 </div>
 
 <!-- Passo 2: montar o pedido da mesa escolhida -->
@@ -410,6 +415,7 @@ let carrinho = {}; // indice -> quantidade
 let pratos = 1;    // quantidade de pratos/pessoas na mesa
 let tipo = 'local'; // 'local' = consumir no local | 'levar' = para levar
 let mesaSelecionada = 0;
+let mesasOcupadas = {};  // mesa -> {pedidos, pratos} (pedidos não concluídos)
 
 // --- Prontos pra buscar: a cozinha chama, o garçom retira ---
 let prontosVistos = new Set();  // pedidos já avisados (pra apitar só nos novos)
@@ -471,6 +477,18 @@ async function atualizarProntosBuscar(){
       .filter(p => p.estado === 'pronto-buscar')
       .sort((a, b) => a.numero - b.numero);
 
+    // Mesa ocupada = pedido pendente ou pronto pra buscar ainda não
+    // retirado. Quando o último pedido da mesa é concluído, ela
+    // volta sozinha à cor normal no próximo ciclo (3s).
+    mesasOcupadas = {};
+    dados.pedidos.forEach(p => {
+      if (p.estado !== 'pendente' && p.estado !== 'pronto-buscar') return;
+      if (!mesasOcupadas[p.mesa]) mesasOcupadas[p.mesa] = {pedidos: 0, pratos: 0};
+      mesasOcupadas[p.mesa].pedidos++;
+      mesasOcupadas[p.mesa].pratos += p.pratos || 0;
+    });
+    desenharMesas();
+
     // Apita/pisca só quando entra um pronto novo (não na abertura da tela)
     const novos = prontos.filter(p => !prontosVistos.has(p.numero));
     if (!primeiraBuscaProntos && novos.length) apitar();
@@ -506,9 +524,18 @@ function reais(v){ return 'R$ ' + v.toFixed(2).replace('.', ','); }
 
 function desenharMesas(){
   let html = '';
-  for (let m = 1; m <= TOTAL_MESAS; m++)
-    html += '<button class="mesa-btn" onclick="escolherMesa(' + m + ')">Mesa ' + m + '</button>';
+  for (let m = 1; m <= TOTAL_MESAS; m++){
+    const oc = mesasOcupadas[m];
+    html += '<button class="mesa-btn' + (oc ? ' ocupada' : '') +
+      '" onclick="escolherMesa(' + m + ')">Mesa ' + m +
+      (oc ? '<small>🔴 ' + oc.pedidos + (oc.pedidos === 1 ? ' pedido' : ' pedidos') +
+        ' · ' + oc.pratos + (oc.pratos === 1 ? ' prato' : ' pratos') + '</small>' : '') +
+      '</button>';
+  }
   document.getElementById('grade-mesas').innerHTML = html;
+  const contador = document.getElementById('mesas-ocupadas');
+  if (contador) contador.textContent =
+    '🔴 Mesas ocupadas: ' + Object.keys(mesasOcupadas).length + ' de ' + TOTAL_MESAS;
 }
 
 function mostrarTela(id){
@@ -628,6 +655,7 @@ async function enviarPedido(){
       'Mesa ' + mesaSelecionada + ' — ' + pratos + (pratos === 1 ? ' prato' : ' pratos') +
       (tipo === 'levar' ? ' · 🛍️ PARA LEVAR' : ' · 🍽️ NO LOCAL');
     mostrarTela('tela-confirmacao');
+    atualizarProntosBuscar();  // mesa recém-pedida já fica vermelha
   }catch(e){
     alert('Não consegui enviar. Confira a conexão com a rede do restaurante e tente de novo.');
     btn.disabled = false;

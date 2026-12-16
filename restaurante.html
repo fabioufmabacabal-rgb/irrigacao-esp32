@@ -27,7 +27,10 @@
   h3.categoria{margin:22px 0 10px;color:#8b2500;font-size:20px}
   .mesas{display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:10px;margin:12px 0}
   .mesa{padding:16px 4px;font-size:18px;font-weight:bold;border:2px solid #e0b48c;border-radius:14px;background:#fff;cursor:pointer;color:#3a2a1a}
-  .mesa.sel{background:#b33a00;color:#fff;border-color:#b33a00}
+  .mesa.sel{background:#b33a00;color:#fff;border-color:#5d1a00;box-shadow:0 0 0 3px #f7cb4d inset}
+  .mesa.ocupada{background:#c0392b;color:#fff;border-color:#922b21}
+  .mesa small{display:block;font-size:13px;font-weight:bold;margin-top:5px;line-height:1.25}
+  .mesas-ocupadas{background:#fdedec;border:2px solid #e6b0aa;color:#922b21;border-radius:12px;padding:12px 14px;font-size:18px;font-weight:bold;text-align:center;margin:12px 0 4px}
   .linha{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:14px 0;font-size:18px}
   .passo{width:48px;height:48px;font-size:26px;border:none;border-radius:12px;background:#8b2500;color:#fff;cursor:pointer}
   .tipo{flex:1;min-width:150px;padding:16px;font-size:18px;font-weight:bold;border:2px solid #e0b48c;border-radius:14px;background:#fff;cursor:pointer;color:#3a2a1a}
@@ -322,10 +325,27 @@ function telaGarcom(){
         '<button class="acao" onclick="retirei(' + p.numero + ')">✔ Retirei</button></div>';
     }).join("");
   }
-  html += "<h3 class=\"categoria\">1. Escolha a mesa</h3><div class=\"mesas\">";
+  // Mesa ocupada = pedido pendente ou pronto pra buscar ainda não retirado.
+  // Quando o último pedido da mesa é concluído, ela volta à cor normal.
+  var ocupadas = {};
+  estado.pedidos.forEach(function(p){
+    if (p.estado !== "pendente" && p.estado !== "pronto") return;
+    if (!ocupadas[p.mesa]) ocupadas[p.mesa] = {pedidos:0, pratos:0};
+    ocupadas[p.mesa].pedidos++;
+    ocupadas[p.mesa].pratos += p.pratos || 0;
+  });
+  var qtdOcupadas = Object.keys(ocupadas).length;
+  html += "<h3 class=\"categoria\">1. Escolha a mesa</h3>" +
+    '<div class="mesas-ocupadas">🔴 Mesas ocupadas: ' + qtdOcupadas +
+    " de " + TOTAL_MESAS + "</div><div class=\"mesas\">";
   for (var m = 1; m <= TOTAL_MESAS; m++){
-    html += '<button class="mesa' + (garcom.mesa === m ? " sel" : "") +
-      '" onclick="escolherMesa(' + m + ')">Mesa ' + m + "</button>";
+    var oc = ocupadas[m];
+    html += '<button class="mesa' + (oc ? " ocupada" : "") +
+      (garcom.mesa === m ? " sel" : "") +
+      '" onclick="escolherMesa(' + m + ')">Mesa ' + m +
+      (oc ? "<small>🔴 " + oc.pedidos + (oc.pedidos === 1 ? " pedido" : " pedidos") +
+        " · " + oc.pratos + (oc.pratos === 1 ? " prato" : " pratos") + "</small>" : "") +
+      "</button>";
   }
   html += "</div>";
   html += '<h3 class="categoria">2. Quantos pratos?</h3><div class="linha">' +
