@@ -423,7 +423,7 @@ function enviarPedido(){
 }
 function retirei(numero){
   estado.pedidos.forEach(function(p){
-    if (p.numero === numero) p.estado = "concluido";
+    if (p.numero === numero && p.estado === "pronto") p.estado = "concluido";
   });
   salvar(); desenhar();
 }
@@ -473,7 +473,7 @@ function telaCozinha(){
 }
 function pedidoPronto(numero){
   estado.pedidos.forEach(function(p){
-    if (p.numero === numero) p.estado = "pronto";
+    if (p.numero === numero && p.estado === "pendente") p.estado = "pronto";
   });
   salvar(); desenhar();
 }
@@ -514,7 +514,7 @@ function telaChurrasco(){
 }
 function despacharChurrasco(numero){
   estado.pedidos.forEach(function(p){
-    if (p.numero === numero){ p.churrascoFeito = true; p.temChurrasco = true; }
+    if (p.numero === numero && p.estado === "pendente"){ p.churrascoFeito = true; p.temChurrasco = true; }
   });
   salvar(); desenhar();
 }
@@ -535,6 +535,11 @@ function telaAdmin(){
   }).join("");
   html += '<button class="grande" onclick="adicionarItem()">➕ Adicionar item</button>' +
     '<button class="acao cinza" onclick="restaurarExemplo()">↩️ Restaurar dados de exemplo</button>';
+  var abertos = estado.pedidos.filter(function(p){ return p.estado !== "concluido"; }).length;
+  html += '<h3 class="categoria">🔢 Contagem de pedidos</h3>' +
+    '<div class="painel"><p>O próximo pedido criado será o <b>Pedido ' + estado.proximoNumero + '</b>.' +
+    (abertos ? ' Há <b>' + abertos + ' pedido(s) aberto(s)</b> agora — pra zerar, conclua todos primeiro.' : '') +
+    '</p><button class="acao vermelho" onclick="zerarContagem()">🔢 Zerar contagem de pedidos</button></div>';
   document.getElementById("tela-admin").innerHTML = html;
 }
 function editarItem(idx, campo, valor){
@@ -554,6 +559,20 @@ function excluirItem(idx){
 function adicionarItem(){
   estado.cardapio.push({nome:"Novo item", preco:10, categoria:"Pratos", disponivel:true});
   salvar(); telaAdmin();
+}
+function zerarContagem(){
+  var abertos = estado.pedidos.filter(function(p){ return p.estado !== "concluido"; }).length;
+  if (abertos){
+    alert("Não dá pra zerar agora: há " + abertos + " pedido(s) aberto(s) (pendente ou aguardando retirada).\n" +
+      "Conclua todos primeiro — assim nenhum pedido aberto fica com número repetido.");
+    return;
+  }
+  if (!confirm("Zerar a contagem de pedidos?\n\n" +
+    "O próximo pedido criado será o Pedido 1, depois 2, 3...\n" +
+    "Os pedidos já concluídos continuam no relatório e na impressão com os números antigos — nada é apagado.")) return;
+  estado.proximoNumero = 1;
+  salvar(); telaAdmin();
+  alert("✅ Contagem zerada! O próximo pedido será o Pedido 1.");
 }
 function restaurarExemplo(){
   estado = estadoPadrao();

@@ -1230,6 +1230,10 @@ const char PAGINA_ADMIN[] PROGMEM = R"HTML(
   .adicionar{padding:14px 22px;border:none;border-radius:10px;background:#e67e22;color:#fff;font-size:16px;font-weight:bold;cursor:pointer}
   .salvar{padding:14px 30px;border:none;border-radius:10px;background:#27ae60;color:#fff;font-size:16px;font-weight:bold;cursor:pointer}
   .relatorio{padding:14px 24px;border-radius:10px;background:#3f4a63;color:#fff;font-size:16px;font-weight:bold;text-decoration:none}
+  .zerar{padding:14px 24px;border:none;border-radius:10px;background:#c0392b;color:#fff;font-size:16px;font-weight:bold;cursor:pointer}
+  .contagem{background:#fff;border-radius:12px;padding:16px;box-shadow:0 2px 8px rgba(0,0,0,.08);margin-top:26px}
+  .contagem h2{color:#8b2500;margin-bottom:8px}
+  .contagem p{margin-bottom:14px;line-height:1.4}
   #msg{margin-top:14px;font-weight:bold;color:#27ae60}
 </style>
 </head>
@@ -1244,6 +1248,11 @@ const char PAGINA_ADMIN[] PROGMEM = R"HTML(
   <button class="adicionar" onclick="adicionar()">+ Adicionar item</button>
   <button class="salvar" onclick="salvar()">💾 Salvar cardápio</button>
   <a class="relatorio" href="/relatorio">📊 Relatório do dia</a>
+</div>
+<div class="contagem">
+  <h2>🔢 Contagem de pedidos</h2>
+  <p id="contagem-info">Carregando a contagem atual...</p>
+  <button class="zerar" onclick="zerarContagem()">🔢 Zerar contagem de pedidos</button>
 </div>
 <p id="msg"></p>
 
@@ -1298,7 +1307,45 @@ async function salvar(){
   setTimeout(() => msg.textContent = '', 4000);
 }
 
+async function carregarContagem(){
+  try{
+    const r = await fetch('/api/pedidos');
+    const dados = await r.json();
+    const abertos = dados.pedidos.filter(p => p.estado !== 'concluido').length;
+    document.getElementById('contagem-info').innerHTML =
+      'O próximo pedido criado será o <b>Pedido nº ' + dados.proximoNumero + '</b>.' +
+      (abertos ? ' Há <b>' + abertos + ' pedido(s) aberto(s)</b> agora — pra zerar, conclua todos primeiro.' : '');
+  }catch(e){
+    document.getElementById('contagem-info').textContent = 'Não consegui ler a contagem atual.';
+  }
+}
+
+async function zerarContagem(){
+  const msg = document.getElementById('msg');
+  if (!confirm('Zerar a contagem de pedidos?\n\n' +
+    'O próximo pedido criado será o Pedido nº 1, depois 2, 3...\n' +
+    'Os pedidos já concluídos continuam no relatório e na impressão com os números antigos — nada é apagado.\n' +
+    'Se houver pedido aberto, a zeragem é bloqueada.')) return;
+  try{
+    const r = await fetch('/api/admin/zerar-contagem', {method: 'POST'});
+    const dados = await r.json();
+    if (!r.ok){
+      msg.style.color = '#e74c3c';
+      msg.textContent = dados.erro || 'Não deu pra zerar agora.';
+    }else{
+      msg.style.color = '#27ae60';
+      msg.textContent = '✅ Contagem zerada! O próximo pedido será o Pedido nº 1.';
+    }
+  }catch(e){
+    msg.style.color = '#e74c3c';
+    msg.textContent = 'Erro ao zerar. Confira a conexão e tente de novo.';
+  }
+  carregarContagem();
+  setTimeout(() => msg.textContent = '', 6000);
+}
+
 carregar();
+carregarContagem();
 </script>
 </body>
 </html>
@@ -2000,6 +2047,7 @@ void rotaListarPedidos() {
   JsonDocument doc;
   // A tela do churrasco (e o alerta na cozinha) filtram por esta categoria
   doc["categoriaChurrasco"] = CATEGORIA_CHURRASCO;
+  doc["proximoNumero"] = proximoNumero;  // pro Admin mostrar/zerar a contagem
   JsonArray arr = doc["pedidos"].to<JsonArray>();
   for (auto &p : pedidos) {
     JsonObject o = arr.add<JsonObject>();
@@ -2177,6 +2225,29 @@ void rotaExcluirImpressao() {
   }
   salvarPedidos();
   responderJson("{\"ok\":true}");
+}
+
+// ZERAR A CONTAGEM (botão no Admin): o próximo pedido volta a ser
+// o nº 1. Só zera se NÃO houver pedido aberto (pendente ou pronto
+// pra buscar) — assim nunca existem dois pedidos abertos com o
+// mesmo número, e cozinha/churrasco/impressão não confundem nada.
+// Os concluídos ficam como estão (relatório intacto), só com
+// números que podem se repetir em relação aos novos.
+void rotaZerarContagem() {
+  int abertos = 0;
+  for (auto &p : pedidos)
+    if (p.estado != "concluido") abertos++;
+  if (abertos > 0) {
+    server.send(409, "application/json",
+      "{\"erro\":\"Não dá pra zerar agora: há " + String(abertos) +
+      " pedido(s) aberto(s). Conclua todos primeiro.\",\"abertos\":" +
+      String(abertos) + "}");
+    return;
+  }
+  proximoNumero = 1;
+  salvarPedidos();  // contador persiste no LittleFS
+  Serial.println("Contagem de pedidos zerada — próximo será o nº 1");
+  responderJson("{\"ok\":true,\"proximoNumero\":1}");
 }
 
 // RELATÓRIO DO DIA: soma só pedidos CONCLUÍDOS (garçom já retirou),
@@ -2465,6 +2536,7 @@ void setup() {
   server.on("/api/pedido/excluir-impressao", HTTP_POST, rotaExcluirImpressao);
   server.on("/api/relatorio", HTTP_GET, rotaRelatorio);
   server.on("/api/relatorio/fechar-dia", HTTP_POST, rotaFecharDia);
+  server.on("/api/admin/zerar-contagem", HTTP_POST, rotaZerarContagem);
 
   // Qualquer outro endereço -> página inicial
   server.onNotFound([]() {
