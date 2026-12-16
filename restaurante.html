@@ -215,12 +215,24 @@ function comoLista(v){
       .map(function(k){ return v[k]; });
   return [];
 }
+// Categoria digitada no Admin pode vir com espaço/caixa diferente
+// ("churrasco ", "CHURRASCO"): normaliza pras categorias conhecidas,
+// senão o item some da tela do churrasco, que filtra por "Churrasco".
+function normalizarCategoria(c){
+  var txt = String(c || "").trim();
+  var chave = txt.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  var conhecidas = {"churrasco":"Churrasco","porcoes extras":"Porções Extras",
+    "petiscos":"Petiscos","lanches":"Lanches","cervejas":"Cervejas",
+    "sucos":"Sucos","vitaminas":"Vitaminas","aguas":"Águas",
+    "refrigerantes":"Refrigerantes","pratos":"Pratos"};
+  return conhecidas[chave] || txt || "Pratos";
+}
 function normalizarEstado(e){
   if (!e || typeof e !== "object") return null;
   e.cardapio = comoLista(e.cardapio).filter(function(i){ return i && typeof i === "object"; })
     .map(function(i){
-      return {nome:String(i.nome || "Item"), preco:Number(i.preco) || 0,
-              categoria:String(i.categoria || "Pratos"), disponivel:i.disponivel !== false};
+      return {nome:String(i.nome || "Item").trim(), preco:Number(i.preco) || 0,
+              categoria:normalizarCategoria(i.categoria), disponivel:i.disponivel !== false};
     });
   if (!e.cardapio.length) e.cardapio = JSON.parse(JSON.stringify(CARDAPIO_PADRAO));
   e.pedidos = comoLista(e.pedidos);
@@ -235,8 +247,8 @@ function normalizarEstado(e){
     p.itens = comoLista(p.itens);
     p.itens = p.itens.filter(function(i){ return i && typeof i === "object"; })
       .map(function(i){
-        return {nome:String(i.nome || "Item"), qtd:Number(i.qtd) || 1,
-                preco:Number(i.preco) || 0, categoria:String(i.categoria || "")};
+        return {nome:String(i.nome || "Item").trim(), qtd:Number(i.qtd) || 1,
+                preco:Number(i.preco) || 0, categoria:normalizarCategoria(i.categoria)};
       });
     p.mesa = Number(p.mesa) || 0;
     p.pratos = Number(p.pratos) || 1;
@@ -686,6 +698,9 @@ function enviarPedido(){
                 msg:"✅ Pedido " + res.resultado + " enviado pra cozinha!"};
     } else if (res.motivo === "offline"){
       garcom.msg = "⚠️ Sem conexão: o pedido NÃO foi enviado. Confira a internet e toque em enviar de novo.";
+    } else {
+      garcom.msg = "⚠️ O pedido NÃO foi enviado (" + (res.motivo || "erro") +
+        "). Confira a tela e toque em enviar de novo.";
     }
     desenhar();
   });
@@ -759,6 +774,18 @@ function telaChurrasco(){
     return p.estado === "pendente" && !p.churrascoFeito &&
       p.itens.some(function(i){ return i.categoria === "Churrasco"; });
   });
+  // Pedidos pendentes SEM carne (ex.: só arroz/pratos novos) também
+  // aparecem aqui embaixo, pra equipe enxergar todos os itens — antes
+  // eles ficavam invisíveis no churrasco e parecia que não enviaram.
+  var semCarne = estado.pedidos.filter(function(p){
+    return p.estado === "pendente" && !p.churrascoFeito &&
+      !p.itens.some(function(i){ return i.categoria === "Churrasco"; });
+  });
+  // Já despachados continuam visíveis (sem botão), pra conferir os
+  // itens depois do despacho em vez de o cartão simplesmente sumir.
+  var despachados = estado.pedidos.filter(function(p){
+    return p.estado === "pendente" && p.churrascoFeito;
+  });
   var html = '<h2 class="titulo">🔥 Churrasco — fila da brasa</h2>';
   if (!pendentes.length){
     html += '<div class="vazio">Nenhuma carne na fila 🎉</div>';
@@ -782,6 +809,23 @@ function telaChurrasco(){
         ')">✔ Despachar pra cozinha</button></div>';
     }).join("");
   }
+  if (semCarne.length){
+    html += '<h3 class="categoria">📋 Pedidos pendentes sem carne (só acompanhar)</h3>' +
+      semCarne.map(function(p){
+        return '<div class="cartao"><div class="cab"><span>Mesa ' + p.mesa +
+          " · Pedido " + p.numero + " · " + p.pratos + " prato(s)</span>" + seloTipo(p) + "</div>" +
+          itensHtml(p) + "</div>";
+      }).join("");
+  }
+  if (despachados.length){
+    html += '<h3 class="categoria">✅ Já despachados pra cozinha</h3>' +
+      despachados.map(function(p){
+        return '<div class="cartao"><div class="cab"><span>Mesa ' + p.mesa +
+          " · Pedido " + p.numero + " · " + p.pratos + " prato(s)</span>" + seloTipo(p) + "</div>" +
+          itensChurrascoHtml(p) +
+          (p.obs ? '<div class="obs">Obs.: ' + esc(p.obs) + "</div>" : "") + "</div>";
+      }).join("");
+  }
   document.getElementById("tela-churrasco").innerHTML = html;
 }
 
@@ -798,7 +842,9 @@ function despacharChurrasco(numero){
 }
 function telaAdmin(){
   var html = '<h2 class="titulo">⚙️ Admin — cardápio</h2>' +
-    "<p style=\"margin-bottom:12px\">Edite nome, preço e categoria. As mudanças valem na hora pra tela do garçom.</p>";
+    "<p style=\"margin-bottom:12px\">Edite nome, preço e categoria. As mudanças valem na hora pra tela do garçom. " +
+    "Pra carne aparecer na fila do churrasco, a categoria precisa ser <b>Churrasco</b>. " +
+    "Confira o preço dos itens novos (preço 0 entra grátis no pedido).</p>";
   html += estado.cardapio.map(function(item, idx){
     return '<div class="admin-item">' +
       '<input value="' + esc(item.nome) + '" onchange="editarItem(' + idx + ',\'nome\',this.value)">' +
