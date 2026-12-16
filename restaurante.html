@@ -107,7 +107,7 @@
 </main>
 <script>
 "use strict";
-var CHAVE = "restaurante-esp32-v1";
+var CHAVE = "restaurante-esp32-v2";
 var TOTAL_MESAS = 20;
 
 var CARDAPIO_PADRAO = [
@@ -124,9 +124,34 @@ var CARDAPIO_PADRAO = [
   {nome:"Arroz baião", preco:18.00, categoria:"Acompanhamentos", disponivel:true},
   {nome:"Porção de batata frita", preco:15.00, categoria:"Porções", disponivel:true},
   {nome:"Porção de calabresa acebolada", preco:18.00, categoria:"Porções", disponivel:true},
-  {nome:"Suco natural 400ml", preco:8.00, categoria:"Bebidas", disponivel:true},
-  {nome:"Refrigerante lata", preco:6.00, categoria:"Bebidas", disponivel:true},
-  {nome:"Água mineral 500ml", preco:4.00, categoria:"Bebidas", disponivel:true},
+  {nome:"Amstel 600ml", preco:9.00, categoria:"Cervejas", disponivel:true},
+  {nome:"Devassa 600ml", preco:9.00, categoria:"Cervejas", disponivel:true},
+  {nome:"Long neck (Corona, Stella e outras)", preco:10.00, categoria:"Cervejas", disponivel:true},
+  {nome:"Skol 600ml", preco:10.00, categoria:"Cervejas", disponivel:true},
+  {nome:"Brahma 600ml", preco:10.00, categoria:"Cervejas", disponivel:true},
+  {nome:"Antarctica 600ml", preco:10.00, categoria:"Cervejas", disponivel:true},
+  {nome:"Antarctica Original 600ml", preco:11.00, categoria:"Cervejas", disponivel:true},
+  {nome:"Amstel Ultra 600ml", preco:11.00, categoria:"Cervejas", disponivel:true},
+  {nome:"Stella 600ml", preco:13.00, categoria:"Cervejas", disponivel:true},
+  {nome:"Stella Gold 600ml", preco:14.00, categoria:"Cervejas", disponivel:true},
+  {nome:"Heineken 600ml", preco:14.00, categoria:"Cervejas", disponivel:true},
+  {nome:"Corona 600ml", preco:15.00, categoria:"Cervejas", disponivel:true},
+  {nome:"Suco de maracujá", preco:10.00, categoria:"Sucos", disponivel:true},
+  {nome:"Suco de abacaxi", preco:10.00, categoria:"Sucos", disponivel:true},
+  {nome:"Suco de goiaba", preco:10.00, categoria:"Sucos", disponivel:true},
+  {nome:"Suco de graviola", preco:10.00, categoria:"Sucos", disponivel:true},
+  {nome:"Suco de cupuaçu", preco:10.00, categoria:"Sucos", disponivel:true},
+  {nome:"Jarra de suco", preco:30.00, categoria:"Sucos", disponivel:true},
+  {nome:"Vitamina de graviola", preco:12.00, categoria:"Vitaminas", disponivel:true},
+  {nome:"Vitamina de cupuaçu", preco:12.00, categoria:"Vitaminas", disponivel:true},
+  {nome:"Vitamina de goiaba", preco:12.00, categoria:"Vitaminas", disponivel:true},
+  {nome:"Água com gás", preco:5.00, categoria:"Águas", disponivel:true},
+  {nome:"Água sem gás", preco:4.00, categoria:"Águas", disponivel:true},
+  {nome:"Água de coco", preco:7.00, categoria:"Águas", disponivel:true},
+  {nome:"Refrigerante lata", preco:6.00, categoria:"Refrigerantes", disponivel:true},
+  {nome:"Refrigerante 1 litro", preco:10.00, categoria:"Refrigerantes", disponivel:true},
+  {nome:"Refrigerante retornável 1L", preco:10.00, categoria:"Refrigerantes", disponivel:true},
+  {nome:"Red Bull", preco:12.00, categoria:"Refrigerantes", disponivel:true},
   {nome:"Pudim de leite", preco:9.00, categoria:"Sobremesas", disponivel:true},
   {nome:"Mousse de maracujá", preco:8.50, categoria:"Sobremesas", disponivel:true}
 ];
@@ -141,7 +166,7 @@ function estadoPadrao(){
        churrascoFeito:false, criadoEm:agora-12*60000,
        itens:[{nome:"Picanha na brasa",qtd:2,preco:45,categoria:"Churrasco"},
               {nome:"Arroz baião",qtd:1,preco:18,categoria:"Acompanhamentos"},
-              {nome:"Suco natural 400ml",qtd:2,preco:8,categoria:"Bebidas"}]},
+              {nome:"Suco de maracujá",qtd:2,preco:10,categoria:"Sucos"}]},
       {numero:2, mesa:5, pratos:3, tipo:"levar", obs:"", estado:"pendente",
        churrascoFeito:false, criadoEm:agora-5*60000,
        itens:[{nome:"Frango na brasa",qtd:3,preco:26,categoria:"Churrasco"},
@@ -149,7 +174,7 @@ function estadoPadrao(){
       {numero:3, mesa:2, pratos:2, tipo:"local", obs:"", estado:"concluido",
        churrascoFeito:true, criadoEm:agora-40*60000,
        itens:[{nome:"Prato feito (arroz, feijão, bife e salada)",qtd:2,preco:22,categoria:"Pratos"},
-              {nome:"Refrigerante lata",qtd:2,preco:6,categoria:"Bebidas"}]}
+              {nome:"Refrigerante lata",qtd:2,preco:6,categoria:"Refrigerantes"}]}
     ]
   };
 }
