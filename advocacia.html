@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gestão de Escritório de Advocacia — Offline + Online</title>
+<style>
+:root{--azul:#0a1f44;--azul2:#123a7a;--amarelo:#f7cb4d;--fundo:#f4f6fb;--card:#fff;--texto:#1c2434;--muted:#667085;--borda:#d9e0ee;--verde:#178a4c;--vermelho:#c0392b;--laranja:#d97706}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--fundo);color:var(--texto)}
+header{background:var(--azul);color:#fff;padding:14px 18px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+header h1{font-size:19px;margin:0}header .sub{font-size:12.5px;opacity:.85}
+.status{font-size:12.5px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.35);border-radius:8px;padding:6px 10px}
+nav{display:flex;flex-wrap:wrap;gap:6px;background:var(--azul2);padding:8px 14px}
+nav button{background:transparent;color:#fff;border:0;padding:9px 14px;border-radius:8px;font-size:14.5px;font-weight:600;cursor:pointer}
+nav button.ativo{background:var(--amarelo);color:var(--azul)}nav button:hover{background:rgba(255,255,255,.18)}nav button.ativo:hover{background:var(--amarelo)}
+main{max-width:1180px;margin:0 auto;padding:18px 14px 60px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin-bottom:16px}
+.card{background:var(--card);border:1px solid var(--borda);border-radius:12px;padding:14px}
+.card .rotulo{font-size:12.5px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+.card .valor{font-size:24px;font-weight:800;margin-top:4px}.card .detalhe{font-size:13px;color:var(--muted);margin-top:2px}
+.verde{color:var(--verde)}.vermelho{color:var(--vermelho)}.laranja{color:var(--laranja)}
+section.bloco{background:var(--card);border:1px solid var(--borda);border-radius:12px;padding:16px;margin-bottom:16px}
+section.bloco h2{margin:0 0 12px;font-size:17px}
+.barra{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+.barra input[type=search],.barra select,.barra input[type=date]{padding:9px 10px;border:1px solid var(--borda);border-radius:8px;font-size:14px}
+button.btn{background:var(--azul2);color:#fff;border:0;border-radius:8px;padding:9px 14px;font-size:14px;font-weight:700;cursor:pointer}
+button.btn:hover{background:var(--azul)}button.btn.sec{background:#e8edf7;color:var(--azul)}button.btn.perigo{background:var(--vermelho)}
+button.btn.pequeno{padding:5px 10px;font-size:12.5px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.04em;padding:8px 6px;border-bottom:2px solid var(--borda)}
+td{padding:9px 6px;border-bottom:1px solid var(--borda);vertical-align:top}
+.selo{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:700;background:#e8edf7;color:var(--azul)}
+.selo.verde{background:#dcf2e5;color:var(--verde)}.selo.vermelho{background:#fbe3e0;color:var(--vermelho)}.selo.laranja{background:#fdf0dc;color:var(--laranja)}
+.vazio{color:var(--muted);padding:18px 6px;text-align:center}
+.aviso{background:#fdf6e0;border:1px solid #ecd27a;border-radius:10px;padding:12px 14px;font-size:14px;margin-bottom:16px}
+dialog{border:0;border-radius:14px;padding:0;width:min(560px,94vw);box-shadow:0 18px 50px rgba(0,0,0,.3)}
+dialog::backdrop{background:rgba(10,31,68,.45)}
+.form{padding:18px}.form h3{margin:0 0 14px;font-size:17px}
+.campo{margin-bottom:11px}.campo label{display:block;font-size:13px;font-weight:700;margin-bottom:4px}
+.campo input,.campo select,.campo textarea{width:100%;padding:10px;border:1px solid var(--borda);border-radius:8px;font-size:14.5px;font-family:inherit}
+.form .acoes{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
+.rodape{font-size:12.5px;color:var(--muted);text-align:center;padding:0 14px 26px}
+@media(max-width:640px){table{font-size:13px}.card .valor{font-size:20px}}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>⚖️ Gestão de Escritório de Advocacia</h1>
+    <div class="sub">Offline na máquina + online com login — sincroniza nos dois sentidos</div>
+  </div>
+  <div style="display:flex;flex-direction:column;gap:6px;align-items:flex-end">
+    <div class="status" id="statusBackup">Carregando…</div>
+    <div style="display:flex;gap:6px;align-items:center"><span class="status" id="statusLogin">Verificando login…</span><button class="btn sec pequeno" id="btnLogin" onclick="alternarLogin()">Entrar com Google</button></div>
+  </div>
+</header>
+<nav id="menu"></nav>
+<main id="conteudo"></main>
+<div class="rodape">Offline + online: sem internet ou sem login, o sistema abre e salva neste computador; ao conectar e entrar com o Google do escritório, sincroniza nos dois sentidos. Exporte o backup JSON com frequência e guarde uma cópia fora desta máquina.</div>
+<dialog id="modal"><div class="form" id="modalConteudo"></div></dialog>
+
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
+<script>
+"use strict";
+/* ===== Estado e persistência local ===== */
+const CHAVE="advocacia-offline-v1", CHAVE_BACKUP="advocacia-offline-v1-backup";
+const APARELHO=(()=>{let d=localStorage.getItem("advocacia-aparelho");if(!d){d="maq-"+Math.random().toString(36).slice(2,9);localStorage.setItem("advocacia-aparelho",d);}return d;})();
+const agora=()=>new Date().toISOString();
+const uid=()=>Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,9);
+let estado=null;
+
+function registro(dados){return Object.assign({id:uid(),criadoEm:agora(),atualizadoEm:agora(),alteradoPor:APARELHO,excluido:false},dados);}
+function dadosExemplo(){
+  const c1=registro({nome:"Cliente Exemplo 1 (fictício)",documento:"000.000.000-00",whatsapp:"(99) 90000-0001",email:"exemplo1@email.com",endereco:"Rua Exemplo, 100 — Bacabal-MA",observacao:"Dado fictício de demonstração."});
+  const c2=registro({nome:"Cliente Exemplo 2 (fictício)",documento:"111.111.111-11",whatsapp:"(99) 90000-0002",email:"exemplo2@email.com",endereco:"Av. Exemplo, 200 — Bacabal-MA",observacao:"Dado fictício de demonstração."});
+  const p1=registro({numeroCNJ:"0000000-00.2026.8.10.0000",clienteId:c1.id,area:"Cível",parteContraria:"Parte contrária (fictício)",vara:"1ª Vara Cível",status:"Em andamento",andamento:"Petição inicial protocolada (exemplo).",valorCausa:25000});
+  const hoje=new Date(), emDias=n=>{const d=new Date(hoje);d.setDate(d.getDate()+n);return d.toISOString().slice(0,10);};
+  return {
+    versao:1, exemplo:true, ultimoBackup:null, ultimaSincronizacao:null,
+    clientes:[c1,c2],
+    processos:[p1],
+    prazos:[
+      registro({titulo:"Audiência de conciliação (exemplo)",processoId:p1.id,tipo:"Audiência",data:emDias(3),hora:"09:00",status:"Pendente",observacao:"Levar documentos do cliente."}),
+      registro({titulo:"Prazo de contestação (exemplo)",processoId:p1.id,tipo:"Prazo",data:emDias(10),hora:"23:59",status:"Pendente",observacao:""})
+    ],
+    financeiro:[
+      registro({descricao:"Honorários — entrada (exemplo)",tipo:"Receita",categoria:"Honorários",valor:1500,vencimento:emDias(5),pago:false,recorrente:false,parcelas:"1/3",clienteId:c1.id}),
+      registro({descricao:"Aluguel do escritório (exemplo)",tipo:"Despesa",categoria:"Estrutura",valor:900,vencimento:emDias(7),pago:false,recorrente:true,parcelas:"",clienteId:""}),
+      registro({descricao:"Internet e telefone (exemplo)",tipo:"Despesa",categoria:"Estrutura",valor:180,vencimento:emDias(-2),pago:true,recorrente:true,parcelas:"",clienteId:""})
+    ],
+    log:[{quando:agora(),quem:APARELHO,acao:"Dados de exemplo criados (fictícios)"}]
+  };
+}
+function carregar(){
+  try{const bruto=localStorage.getItem(CHAVE);if(bruto){estado=JSON.parse(bruto);return;}}catch(e){}
+  try{const b=localStorage.getItem(CHAVE_BACKUP);if(b){estado=JSON.parse(b);return;}}catch(e){}
+  estado=dadosExemplo();salvar(false);
+}
+function salvar(registrarLog=true){
+  estado.ultimoBackup=agora();
+  try{localStorage.setItem(CHAVE,JSON.stringify(estado));localStorage.setItem(CHAVE_BACKUP,JSON.stringify(estado));}catch(e){alert("Não consegui salvar neste navegador (armazenamento cheio ou bloqueado). Exporte o backup JSON agora.");}
+  atualizarStatus();agendarSync();
+}
+function logar(acao){estado.log.unshift({quando:agora(),quem:APARELHO,acao});estado.log=estado.log.slice(0,500);}
+let syncEstado="offline", usuarioAtual=null;
+function atualizarStatus(){
+  const el=document.getElementById("statusBackup");if(!el||!estado)return;
+  const b=estado.ultimoBackup?new Date(estado.ultimoBackup).toLocaleString("pt-BR"):"—";
+  const rotulo={offline:"🔴 Offline — salvo neste computador",semlogin:"🟡 Sem login — não sincroniza",sincronizando:"🔄 Sincronizando…",sincronizado:"🟢 Sincronizado",erro:"⚠️ Erro ao sincronizar — dados salvos localmente",exemplo:"🟡 Dados de exemplo — limpe os exemplos pra sincronizar"}[syncEstado]||syncEstado;
+  el.textContent=rotulo+" · backup local: "+b+(estado.ultimaSincronizacao?" · última sincronização: "+new Date(estado.ultimaSincronizacao).toLocaleString("pt-BR"):"");
+  const sl=document.getElementById("statusLogin"),btn=document.getElementById("btnLogin");
+  if(sl)sl.textContent=usuarioAtual?("👤 "+(usuarioAtual.email||usuarioAtual.displayName||"logado")):"Não logado";
+  if(btn)btn.textContent=usuarioAtual?"Sair":"Entrar com Google";
+}
+const vivos=col=>estado[col].filter(r=>!r.excluido);
+const porId=(col,id)=>estado[col].find(r=>r.id===id);
+const nomeCliente=id=>{const c=porId("clientes",id);return c?c.nome:"—";};
+const brl=v=>(Number(v)||0).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
+const dataBR=iso=>{if(!iso)return"—";const d=new Date(iso.length===10?iso+"T12:00:00":iso);return isNaN(d)?iso:d.toLocaleDateString("pt-BR");};
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+/* ===== Definição dos módulos ===== */
+const MODULOS={
+  clientes:{rotulo:"Clientes",icone:"👥",campos:[
+    {k:"nome",r:"Nome completo *",t:"text",obrigatorio:true},
+    {k:"documento",r:"CPF/CNPJ",t:"text"},
+    {k:"whatsapp",r:"WhatsApp / telefone",t:"tel"},
+    {k:"email",r:"E-mail",t:"email"},
+    {k:"endereco",r:"Endereço",t:"text"},
+    {k:"observacao",r:"Observação",t:"textarea"}],
+    colunas:[["nome","Nome"],["whatsapp","WhatsApp"],["documento","Documento"],["email","E-mail"]]},
+  processos:{rotulo:"Processos",icone:"📁",campos:[
+    {k:"numeroCNJ",r:"Número CNJ",t:"text"},
+    {k:"clienteId",r:"Cliente",t:"select",fonte:"clientes"},
+    {k:"area",r:"Área",t:"select",opcoes:["Cível","Trabalhista","Penal","Família","Previdenciário","Tributário","Consumidor","Outra"]},
+    {k:"parteContraria",r:"Parte contrária",t:"text"},
+    {k:"vara",r:"Vara / juízo",t:"text"},
+    {k:"status",r:"Situação",t:"select",opcoes:["Em andamento","Aguardando decisão","Acordo","Encerrado","Arquivado"]},
+    {k:"valorCausa",r:"Valor da causa (R$)",t:"number"},
+    {k:"andamento",r:"Último andamento",t:"textarea"}],
+    colunas:[["numeroCNJ","CNJ"],["clienteId","Cliente","cliente"],["area","Área"],["status","Situação","selo"],["andamento","Andamento"]]},
+  prazos:{rotulo:"Prazos e audiências",icone:"📅",campos:[
+    {k:"titulo",r:"Título *",t:"text",obrigatorio:true},
+    {k:"processoId",r:"Processo",t:"select",fonte:"processos"},
+    {k:"tipo",r:"Tipo",t:"select",opcoes:["Prazo","Audiência","Reunião","Perícia","Outro"]},
+    {k:"data",r:"Data",t:"date"},{k:"hora",r:"Hora",t:"time"},
+    {k:"status",r:"Situação",t:"select",opcoes:["Pendente","Cumprido","Cancelado"]},
+    {k:"observacao",r:"Observação",t:"textarea"}],
+    colunas:[["data","Data","data"],["hora","Hora"],["titulo","Título"],["tipo","Tipo","selo"],["status","Situação","selo"]]},
+  financeiro:{rotulo:"Financeiro",icone:"💰",campos:[
+    {k:"descricao",r:"Descrição *",t:"text",obrigatorio:true},
+    {k:"tipo",r:"Tipo",t:"select",opcoes:["Receita","Despesa"]},
+    {k:"categoria",r:"Categoria",t:"select",opcoes:["Honorários","Consulta","Acordo","Estrutura","Pessoal","Impostos","Material","Outra"]},
+    {k:"valor",r:"Valor (R$) *",t:"number",obrigatorio:true},
+    {k:"vencimento",r:"Vencimento",t:"date"},
+    {k:"parcelas",r:"Parcela (ex.: 1/3)",t:"text"},
+    {k:"clienteId",r:"Cliente (se receita)",t:"select",fonte:"clientes"},
+    {k:"recorrente",r:"Recorrente mensal",t:"checkbox"},
+    {k:"pago",r:"Já pago/recebido",t:"checkbox"}],
+    colunas:[["vencimento","Vencimento","data"],["descricao","Descrição"],["categoria","Categoria"],["tipo","Tipo","selo"],["valor","Valor","brl"],["pago","Situação","pago"]]}
+};
+let tela="painel", busca="", filtroPeriodo={de:"",ate:""};
+
+/* ===== Telas ===== */
+function montarMenu(){
+  const itens=[["painel","🏠 Painel"],...Object.entries(MODULOS).map(([k,m])=>[k,m.icone+" "+m.rotulo]),["relatorios","📊 Relatórios"],["backup","💾 Backup e dados"]];
+  document.getElementById("menu").innerHTML=itens.map(([k,r])=>`<button class="${tela===k?"ativo":""}" onclick="ir('${k}')">${r}</button>`).join("");
+}
+function ir(t){tela=t;busca="";render();}
+function render(){montarMenu();atualizarStatus();
+  const c=document.getElementById("conteudo");
+  if(tela==="painel")c.innerHTML=telaPainel();
+  else if(tela==="relatorios")c.innerHTML=telaRelatorios();
+  else if(tela==="backup")c.innerHTML=telaBackup();
+  else c.innerHTML=telaLista(tela);
+}
+function avisoExemplo(){return estado.exemplo?`<div class="aviso">⚠️ <strong>Dados fictícios de demonstração.</strong> Quando for usar de verdade, apague os exemplos em <strong>Backup e dados → Limpar dados de exemplo</strong> e cadastre os dados reais. Os exemplos não são enviados pra nuvem; limpe-os antes de sincronizar dados reais.</div>`:"";}
+function telaPainel(){
+  const hoje=new Date().toISOString().slice(0,10);
+  const em7=new Date(Date.now()+7*864e5).toISOString().slice(0,10);
+  const prazos=vivos("prazos").filter(p=>p.status==="Pendente").sort((a,b)=>(a.data||"").localeCompare(b.data||""));
+  const vencidos=prazos.filter(p=>p.data&&p.data<hoje), proximos=prazos.filter(p=>p.data&&p.data>=hoje&&p.data<=em7);
+  const fin=vivos("financeiro");
+  const receber=fin.filter(f=>f.tipo==="Receita"&&!f.pago), pagar=fin.filter(f=>f.tipo==="Despesa"&&!f.pago);
+  const soma=a=>a.reduce((s,f)=>s+(Number(f.valor)||0),0);
+  const mes=hoje.slice(0,7);
+  const recMes=soma(fin.filter(f=>f.tipo==="Receita"&&f.pago&&(f.vencimento||"").startsWith(mes)));
+  const desMes=soma(fin.filter(f=>f.tipo==="Despesa"&&f.pago&&(f.vencimento||"").startsWith(mes)));
+  const linhaPrazo=p=>`<tr><td>${dataBR(p.data)} ${esc(p.hora||"")}</td><td>${esc(p.titulo)}</td><td><span class="selo ${p.data<hoje?"vermelho":"laranja"}">${esc(p.tipo)}</span></td></tr>`;
+  return avisoExemplo()+`
+  <div class="cards">
+    <div class="card"><div class="rotulo">Processos ativos</div><div class="valor">${vivos("processos").filter(p=>p.status!=="Encerrado"&&p.status!=="Arquivado").length}</div><div class="detalhe">${vivos("clientes").length} cliente(s) cadastrado(s)</div></div>
+    <div class="card"><div class="rotulo">Prazos vencidos</div><div class="valor ${vencidos.length?"vermelho":"verde"}">${vencidos.length}</div><div class="detalhe">${proximos.length} nos próximos 7 dias</div></div>
+    <div class="card"><div class="rotulo">A receber</div><div class="valor verde">${brl(soma(receber))}</div><div class="detalhe">${receber.length} lançamento(s) em aberto</div></div>
+    <div class="card"><div class="rotulo">A pagar</div><div class="valor vermelho">${brl(soma(pagar))}</div><div class="detalhe">${pagar.length} lançamento(s) em aberto</div></div>
+    <div class="card"><div class="rotulo">Resultado do mês (pago)</div><div class="valor ${recMes-desMes>=0?"verde":"vermelho"}">${brl(recMes-desMes)}</div><div class="detalhe">Receitas ${brl(recMes)} · Despesas ${brl(desMes)}</div></div>
+  </div>
+  <section class="bloco"><h2>📅 Prazos e audiências próximos</h2>
+  ${prazos.length?`<table><tr><th>Quando</th><th>Título</th><th>Tipo</th></tr>${prazos.slice(0,10).map(linhaPrazo).join("")}</table>`:`<div class="vazio">Nenhum prazo pendente. 🎉</div>`}
+  </section>`;
+}
+function celula(r,[k,,fmt]){
+  let v=r[k];
+  if(fmt==="cliente")v=nomeCliente(v);
+  else if(fmt==="data")v=dataBR(v);
+  else if(fmt==="brl")v=brl(v);
+  else if(fmt==="pago")return `<span class="selo ${v?"verde":"laranja"}">${v?"Pago":"Em aberto"}</span>`;
+  else if(fmt==="selo")return `<span class="selo">${esc(v||"—")}</span>`;
+  return esc(v||"—");
+}
+function telaLista(col){
+  const m=MODULOS[col];
+  let lista=vivos(col);
+  if(col==="prazos")lista.sort((a,b)=>(a.data||"").localeCompare(b.data||""));
+  if(col==="financeiro")lista.sort((a,b)=>(a.vencimento||"").localeCompare(b.vencimento||""));
+  if(busca){const q=busca.toLowerCase();lista=lista.filter(r=>JSON.stringify(r).toLowerCase().includes(q)||nomeCliente(r.clienteId).toLowerCase().includes(q));}
+  const linhas=lista.map(r=>`<tr>${m.colunas.map(c=>`<td>${celula(r,c)}</td>`).join("")}
+    <td style="white-space:nowrap"><button class="btn sec pequeno" onclick="abrirForm('${col}','${r.id}')">Editar</button>
+    <button class="btn perigo pequeno" onclick="excluir('${col}','${r.id}')">Excluir</button></td></tr>`).join("");
+  return avisoExemplo()+`<section class="bloco"><h2>${m.icone} ${m.rotulo}</h2>
+  <div class="barra"><button class="btn" onclick="abrirForm('${col}')">＋ Novo</button>
+  <input type="search" placeholder="Buscar…" value="${esc(busca)}" oninput="busca=this.value;render();this.focus();this.setSelectionRange(this.value.length,this.value.length)"></div>
+  ${lista.length?`<table><tr>${m.colunas.map(c=>`<th>${c[1]}</th>`).join("")}<th></th></tr>${linhas}</table>`:`<div class="vazio">Nenhum registro ainda. Clique em “Novo” para cadastrar.</div>`}
+  </section>`;
+}
+function telaRelatorios(){
+  const fin=vivos("financeiro").filter(f=>{
+    if(filtroPeriodo.de&&(f.vencimento||"")<filtroPeriodo.de)return false;
+    if(filtroPeriodo.ate&&(f.vencimento||"")>filtroPeriodo.ate)return false;
+    return true;});
+  const soma=(tipo,pago)=>fin.filter(f=>f.tipo===tipo&&(pago===null||!!f.pago===pago)).reduce((s,f)=>s+(Number(f.valor)||0),0);
+  const porCategoria={};
+  fin.forEach(f=>{const k=f.tipo+" · "+(f.categoria||"Outra");porCategoria[k]=(porCategoria[k]||0)+(Number(f.valor)||0);});
+  // fluxo dos próximos 6 meses (em aberto + pago, por vencimento)
+  const meses=[];const base=new Date();base.setDate(1);
+  for(let i=0;i<6;i++){const d=new Date(base.getFullYear(),base.getMonth()+i,1);const chave=d.toISOString().slice(0,7);
+    const doMes=vivos("financeiro").filter(f=>(f.vencimento||"").startsWith(chave));
+    const r=doMes.filter(f=>f.tipo==="Receita").reduce((s,f)=>s+(Number(f.valor)||0),0);
+    const de=doMes.filter(f=>f.tipo==="Despesa").reduce((s,f)=>s+(Number(f.valor)||0),0);
+    meses.push({rotulo:d.toLocaleDateString("pt-BR",{month:"short",year:"numeric"}),r,de,saldo:r-de});}
+  return avisoExemplo()+`<section class="bloco"><h2>📊 Relatórios</h2>
+  <div class="barra"><label>De <input type="date" value="${filtroPeriodo.de}" onchange="filtroPeriodo.de=this.value;render()"></label>
+  <label>Até <input type="date" value="${filtroPeriodo.ate}" onchange="filtroPeriodo.ate=this.value;render()"></label>
+  <button class="btn sec" onclick="filtroPeriodo={de:'',ate:''};render()">Limpar período</button>
+  <button class="btn sec" onclick="exportarCSV()">⬇️ Baixar CSV do período</button>
+  <button class="btn sec" onclick="window.print()">🖨️ Imprimir</button></div>
+  <div class="cards">
+    <div class="card"><div class="rotulo">Receitas no período</div><div class="valor verde">${brl(soma("Receita",null))}</div><div class="detalhe">Recebido: ${brl(soma("Receita",true))}</div></div>
+    <div class="card"><div class="rotulo">Despesas no período</div><div class="valor vermelho">${brl(soma("Despesa",null))}</div><div class="detalhe">Pago: ${brl(soma("Despesa",true))}</div></div>
+    <div class="card"><div class="rotulo">Saldo do período</div><div class="valor">${brl(soma("Receita",null)-soma("Despesa",null))}</div><div class="detalhe">${vivos("processos").length} processo(s) · ${vivos("clientes").length} cliente(s)</div></div>
+  </div>
+  <h3>Por categoria</h3>
+  ${Object.keys(porCategoria).length?`<table><tr><th>Categoria</th><th>Total</th></tr>${Object.entries(porCategoria).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<tr><td>${esc(k)}</td><td>${brl(v)}</td></tr>`).join("")}</table>`:`<div class="vazio">Sem lançamentos no período.</div>`}
+  <h3>Fluxo de caixa — próximos 6 meses</h3>
+  <table><tr><th>Mês</th><th>Receitas</th><th>Despesas</th><th>Saldo</th></tr>
+  ${meses.map(m=>`<tr><td>${esc(m.rotulo)}</td><td class="verde">${brl(m.r)}</td><td class="vermelho">${brl(m.de)}</td><td><strong>${brl(m.saldo)}</strong></td></tr>`).join("")}</table>
+  </section>`;
+}
+function telaBackup(){
+  const log=estado.log.slice(0,30).map(l=>`<tr><td>${new Date(l.quando).toLocaleString("pt-BR")}</td><td>${esc(l.acao)}</td><td>${esc(l.quem)}</td></tr>`).join("");
+  return avisoExemplo()+`<section class="bloco"><h2>💾 Backup e dados</h2>
+  <p>Os dados ficam salvos automaticamente neste navegador, com uma cópia de segurança local a cada alteração. Mesmo assim, <strong>exporte o backup JSON com frequência</strong> e guarde fora desta máquina (pendrive ou sua nuvem): é ele que permite trocar de computador e restaurar tudo.</p>
+  <div class="barra">
+    <button class="btn" onclick="exportarJSON()">⬇️ Exportar backup (JSON)</button>
+    <label class="btn sec" style="display:inline-block">⬆️ Importar backup<input type="file" accept=".json,application/json" style="display:none" onchange="importarJSON(this)"></label>
+    ${estado.exemplo?`<button class="btn perigo" onclick="limparExemplo()">Limpar dados de exemplo</button>`:""}
+  </div>
+  <p class="detalhe">Último backup local: ${estado.ultimoBackup?new Date(estado.ultimoBackup).toLocaleString("pt-BR"):"—"} · Aparelho: ${esc(APARELHO)} · Sincronização online: <span id="syncInfo">—</span> <button class="btn sec pequeno" onclick="sincronizarAgora()">Sincronizar agora</button></p>
+  <h3>Histórico de alterações</h3>
+  ${log?`<table><tr><th>Quando</th><th>O que</th><th>Aparelho/usuário</th></tr>${log}</table>`:`<div class="vazio">Sem alterações registradas.</div>`}
+  </section>`;
+}
+
+/* ===== Formulário (criar/editar) ===== */
+let formAtual=null;
+function opcoesFonte(fonte,sel){
+  const rotulo=r=>fonte==="processos"?(r.numeroCNJ||"Processo sem número")+" — "+nomeCliente(r.clienteId):r.nome;
+  return `<option value="">— nenhum —</option>`+vivos(fonte).map(r=>`<option value="${r.id}" ${r.id===sel?"selected":""}>${esc(rotulo(r))}</option>`).join("");
+}
+function abrirForm(col,id){
+  const m=MODULOS[col];const r=id?porId(col,id):{};
+  formAtual={col,id:id||null};
+  document.getElementById("modalConteudo").innerHTML=`<h3>${id?"Editar":"Novo"} — ${m.rotulo.replace(/s$/,"")}</h3>`+
+    m.campos.map(c=>{
+      const v=r[c.k]??"";
+      if(c.t==="select"&&c.fonte)return `<div class="campo"><label>${c.r}</label><select id="f_${c.k}">${opcoesFonte(c.fonte,v)}</select></div>`;
+      if(c.t==="select")return `<div class="campo"><label>${c.r}</label><select id="f_${c.k}">${c.opcoes.map(o=>`<option ${o===v?"selected":""}>${esc(o)}</option>`).join("")}</select></div>`;
+      if(c.t==="textarea")return `<div class="campo"><label>${c.r}</label><textarea id="f_${c.k}" rows="3">${esc(v)}</textarea></div>`;
+      if(c.t==="checkbox")return `<div class="campo"><label><input type="checkbox" id="f_${c.k}" ${v?"checked":""} style="width:auto"> ${c.r}</label></div>`;
+      return `<div class="campo"><label>${c.r}</label><input id="f_${c.k}" type="${c.t}" ${c.t==="number"?'step="0.01" min="0"':""} value="${esc(v)}"></div>`;
+    }).join("")+
+    `<div class="acoes"><button class="btn sec" onclick="fecharForm()">Cancelar</button><button class="btn" onclick="salvarForm()">Salvar</button></div>`;
+  document.getElementById("modal").showModal();
+}
+function fecharForm(){document.getElementById("modal").close();}
+function salvarForm(){
+  const {col,id}=formAtual;const m=MODULOS[col];const dados={};
+  for(const c of m.campos){
+    const el=document.getElementById("f_"+c.k);
+    let v=c.t==="checkbox"?el.checked:el.value.trim();
+    if(c.t==="number")v=v===""?0:Number(v);
+    if(c.obrigatorio&&(v===""||v===0)){alert("Preencha: "+c.r.replace(" *",""));el.focus();return;}
+    dados[c.k]=v;
+  }
+  if(id){const r=porId(col,id);Object.assign(r,dados,{atualizadoEm:agora(),alteradoPor:APARELHO});logar("Editou "+m.rotulo+": "+(dados.nome||dados.titulo||dados.descricao||dados.numeroCNJ||id));}
+  else{estado[col].push(registro(dados));logar("Criou "+m.rotulo+": "+(dados.nome||dados.titulo||dados.descricao||dados.numeroCNJ||""));}
+  if(estado.exemplo&&col!=="clientes"){} // exemplo só sai pelo botão de limpar
+  salvar();fecharForm();render();
+}
+function excluir(col,id){
+  const r=porId(col,id);if(!r)return;
+  if(!confirm("Excluir este registro? Ele sai das telas, mas fica marcado no histórico (pode ser recuperado no backup)."))return;
+  r.excluido=true;r.atualizadoEm=agora();r.alteradoPor=APARELHO;
+  logar("Excluiu "+MODULOS[col].rotulo+": "+(r.nome||r.titulo||r.descricao||r.numeroCNJ||id));
+  salvar();render();
+}
+
+/* ===== Backup exportar/importar ===== */
+function baixar(nome,conteudo,tipo){
+  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([conteudo],{type:tipo}));a.download=nome;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+}
+function exportarJSON(){
+  baixar("advocacia-backup-"+new Date().toISOString().slice(0,10)+".json",JSON.stringify(estado,null,2),"application/json");
+  logar("Exportou backup JSON");salvar();render();
+}
+function importarJSON(input){
+  const arq=input.files[0];if(!arq)return;
+  arq.text().then(txt=>{
+    let novo;try{novo=JSON.parse(txt);}catch(e){alert("Arquivo inválido: não é um backup JSON.");return;}
+    if(!novo||!Array.isArray(novo.clientes)||!Array.isArray(novo.processos)||!Array.isArray(novo.financeiro)){alert("Arquivo inválido: não parece um backup deste sistema.");return;}
+    if(!confirm("Importar este backup substitui os dados atuais desta máquina. Continuar?"))return;
+    estado=novo;estado.log=estado.log||[];logar("Importou backup JSON");salvar();render();alert("Backup importado com sucesso.");
+  });
+}
+function exportarCSV(){
+  const linhas=[["Vencimento","Descrição","Tipo","Categoria","Valor","Situação","Cliente"]];
+  vivos("financeiro").filter(f=>(!filtroPeriodo.de||(f.vencimento||"")>=filtroPeriodo.de)&&(!filtroPeriodo.ate||(f.vencimento||"")<=filtroPeriodo.ate))
+    .forEach(f=>linhas.push([f.vencimento||"",f.descricao,f.tipo,f.categoria||"",String(f.valor).replace(".",","),f.pago?"Pago":"Em aberto",nomeCliente(f.clienteId)]));
+  baixar("advocacia-financeiro.csv","﻿"+linhas.map(l=>l.map(c=>'"'+String(c).replace(/"/g,'""')+'"').join(";")).join("\n"),"text/csv;charset=utf-8");
+}
+function limparExemplo(){
+  if(!confirm("Apagar todos os dados de exemplo e começar do zero? Faça isso só antes de cadastrar dados reais."))return;
+  estado={versao:1,exemplo:false,ultimoBackup:null,ultimaSincronizacao:null,clientes:[],processos:[],prazos:[],financeiro:[],log:[]};
+  logar("Limpou os dados de exemplo");salvar();render();
+}
+
+
+/* ===== Fase 2: login Google + sincronização Firebase ===== */
+const firebaseConfig={apiKey:"AIzaSyDptuKCImQxNLdHO_gHc9bhyAOUQsb6cJc",authDomain:"escritorio-advocacia-66127.firebaseapp.com",databaseURL:"https://escritorio-advocacia-66127-default-rtdb.firebaseio.com",projectId:"escritorio-advocacia-66127",storageBucket:"escritorio-advocacia-66127.firebasestorage.app",messagingSenderId:"463535648569",appId:"1:463535648569:web:04daee9b023bf923a002e8"};
+const COLECOES=["clientes","processos","prazos","financeiro"];
+let dbRef=null,syncTimer=null,sincronizando=false,syncPendente=false,escutando=false;
+function firebasePronto(){return typeof firebase!=="undefined"&&firebase.apps!==undefined;}
+function alternarLogin(){
+  if(!firebasePronto()){alert("Sem internet pra carregar o login agora. O sistema continua funcionando offline neste computador.");return;}
+  if(usuarioAtual){firebase.auth().signOut();return;}
+  const prov=new firebase.auth.GoogleAuthProvider();
+  firebase.auth().signInWithPopup(prov).catch(e=>{
+    if(e&&e.code==="auth/unauthorized-domain")alert("Este endereço ainda não está autorizado no Firebase Authentication. Autorize o domínio em Authentication → Settings → Authorized domains e tente de novo.");
+    else if(e&&e.code!=="auth/popup-closed-by-user")alert("Não consegui entrar: "+(e.message||e.code||e));
+  });
+}
+function agendarSync(){if(!usuarioAtual||!dbRef)return;clearTimeout(syncTimer);syncTimer=setTimeout(sincronizarAgora,1200);}
+function chaveLog(l){return (l.id||((l.quando||"")+"|"+(l.quem||"")+"|"+(l.acao||""))).replace(/[.#$\[\]\/]/g,"_");}
+function maisNovo(a,b){ // true se a vence b
+  const ta=a.atualizadoEm||"",tb=b.atualizadoEm||"";
+  if(ta!==tb)return ta>tb;
+  return String(a.alteradoPor||"")>String(b.alteradoPor||"");
+}
+async function sincronizarAgora(){
+  if(!usuarioAtual||!dbRef){syncEstado=navigator.onLine?"semlogin":"offline";atualizarStatus();return;}
+  if(sincronizando){syncPendente=true;return;}
+  sincronizando=true;syncEstado="sincronizando";atualizarStatus();
+  try{
+    const snap=await dbRef.once("value");
+    const remoto=snap.val()||{};
+    const regRemotos=remoto.registros||{};
+    const temRemoto=COLECOES.some(c=>regRemotos[c]&&Object.keys(regRemotos[c]).length);
+    if(estado.exemplo&&!temRemoto){syncEstado="exemplo";atualizarStatus();return;}
+    if(estado.exemplo&&temRemoto){ // nuvem já tem dados reais: exemplos locais saem de cena
+      COLECOES.forEach(c=>estado[c]=[]);estado.exemplo=false;logar("Adotou os dados da nuvem (exemplos locais descartados)");
+    }
+    const updates={};let mudouLocal=false;
+    for(const col of COLECOES){
+      const remotos=regRemotos[col]||{};
+      const locais={};estado[col].forEach(r=>locais[r.id]=r);
+      const ids=new Set([...Object.keys(locais),...Object.keys(remotos)]);
+      for(const id of ids){
+        const l=locais[id],r=remotos[id];
+        if(l&&!r){updates["registros/"+col+"/"+id]=l;}
+        else if(r&&!l){estado[col].push(r);mudouLocal=true;}
+        else if(l&&r){
+          if(maisNovo(l,r)){if(JSON.stringify(l)!==JSON.stringify(r))updates["registros/"+col+"/"+id]=l;}
+          else if(maisNovo(r,l)){Object.assign(l,r);mudouLocal=true;}
+        }
+      }
+    }
+    // log: une os dois lados, sem duplicar
+    const logRemoto=remoto.log||{};
+    const vistos=new Set(estado.log.map(chaveLog));
+    Object.values(logRemoto).forEach(l=>{if(l&&!vistos.has(chaveLog(l))){estado.log.push(l);vistos.add(chaveLog(l));mudouLocal=true;}});
+    estado.log.sort((a,b)=>(b.quando||"").localeCompare(a.quando||""));estado.log=estado.log.slice(0,500);
+    estado.log.forEach(l=>{const k=chaveLog(l);if(!logRemoto[k])updates["log/"+k]=l;});
+    updates["meta"]={atualizadoEm:agora(),por:APARELHO,usuario:usuarioAtual.email||""};
+    await dbRef.update(updates);
+    estado.ultimaSincronizacao=agora();syncEstado="sincronizado";
+    // salva local sem disparar novo sync em loop
+    estado.ultimoBackup=agora();
+    try{localStorage.setItem(CHAVE,JSON.stringify(estado));localStorage.setItem(CHAVE_BACKUP,JSON.stringify(estado));}catch(e){}
+    atualizarStatus();if(mudouLocal)render();
+  }catch(e){
+    console.warn("sync",e);syncEstado=navigator.onLine?"erro":"offline";atualizarStatus();
+  }finally{
+    sincronizando=false;
+    if(syncPendente){syncPendente=false;agendarSync();}
+  }
+}
+function iniciarFirebase(){
+  if(!firebasePronto()){syncEstado="offline";atualizarStatus();return;}
+  try{
+    if(!firebase.apps.length)firebase.initializeApp(firebaseConfig);
+    dbRef=firebase.database().ref("escritorio");
+    firebase.auth().onAuthStateChanged(u=>{
+      usuarioAtual=u;
+      if(u){
+        logar("Entrou com Google: "+(u.email||""));
+        if(!escutando){escutando=true;let primeira=true;
+          dbRef.on("value",()=>{if(primeira){primeira=false;return;}agendarSync();});}
+        sincronizarAgora();
+      }else{syncEstado=navigator.onLine?"semlogin":"offline";atualizarStatus();}
+    });
+  }catch(e){console.warn("firebase",e);syncEstado="offline";atualizarStatus();}
+}
+window.addEventListener("online",()=>{agendarSync();atualizarStatus();});
+window.addEventListener("offline",()=>{syncEstado="offline";atualizarStatus();});
+setInterval(()=>{if(usuarioAtual)agendarSync();},60000);
+
+carregar();render();iniciarFirebase();
+</script>
+</body>
+</html>
