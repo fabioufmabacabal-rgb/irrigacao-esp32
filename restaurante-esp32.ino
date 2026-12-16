@@ -115,6 +115,9 @@ struct Pedido {
   unsigned long criadoEmMs;   // millis() de quando o pedido entrou
   long criadoEmEpoch = 0;     // data/hora real (NTP, UTC-3); 0 = sem hora
   bool impresso = false;      // ticket já saiu na impressora térmica
+  bool impressaoExcluida = false;  // tirado da fila de impressão pelo
+                              // botão "Excluir da fila" (o pedido
+                              // continua na cozinha/relatório)
   // Fluxo do pedido: "pendente" (na cozinha/churrasco)
   //   -> "pronto-buscar" (cozinha chamou, garçom ainda não retirou)
   //   -> "concluido" (garçom retirou)
@@ -1279,7 +1282,8 @@ carregar();
 // imprimir SEM a janela de confirmação do navegador, abra o Chrome
 // em modo quiosque de impressão (--kiosk-printing) — passo a passo
 // no README. Tem botão "Reimprimir" em cada pedido e chave pra
-// ligar/desligar a impressão automática.
+// ligar/desligar a impressão automática, excluir um ticket da
+// fila ("Excluir da fila") ou limpar todas as pendentes.
 const char PAGINA_IMPRESSORA[] PROGMEM = R"HTML(
 <!DOCTYPE html>
 <html lang="pt-BR">
@@ -1304,6 +1308,10 @@ const char PAGINA_IMPRESSORA[] PROGMEM = R"HTML(
   .selo-aguardando{font-size:13px;font-weight:bold;color:#c65d00}
   .reimprimir{padding:13px 20px;border:none;border-radius:10px;background:#e67e22;color:#fff;font-size:16px;font-weight:bold;cursor:pointer;flex-shrink:0}
   .reimprimir:active{background:#c65d00}
+  .excluir-fila{padding:13px 16px;border:none;border-radius:10px;background:#c0392b;color:#fff;font-size:15px;font-weight:bold;cursor:pointer;flex-shrink:0}
+  .excluir-fila:active{background:#922b21}
+  .selo-excluido{font-size:13px;font-weight:bold;color:#922b21}
+  .acoes-pedido{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
   /* Área do ticket: só aparece no papel */
   #ticket{display:none}
   @media print{
@@ -1334,6 +1342,7 @@ const char PAGINA_IMPRESSORA[] PROGMEM = R"HTML(
       </select>
     </label>
     <span id="status"></span>
+    <button class="excluir-fila" id="limpar-fila" onclick="limparFila()">🗑️ Limpar fila</button>
   </div>
   <div id="lista"><p>Carregando pedidos...</p></div>
 </div>
@@ -1422,11 +1431,46 @@ function reimprimir(numero){
   imprimirProximo();
 }
 
+// Tira o pedido da fila de impressão (sem apagar o pedido: ele
+// continua na cozinha e no relatório, só não imprime mais).
+async function excluirDaFila(numero){
+  if (!confirm('Excluir o pedido nº ' + numero + ' da fila de impressão?\nO pedido continua na cozinha e no relatório, só não imprime.')) return;
+  filaImpressao = filaImpressao.filter(n => n !== numero);
+  const p = pedidos.find(x => x.numero === numero);
+  if (p) p.impressaoExcluida = true;
+  desenhar();
+  try{
+    await fetch('/api/pedido/excluir-impressao', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({numero: numero})
+    });
+  }catch(e){ /* a próxima atualização confirma o estado */ }
+  atualizar();
+}
+
+// Limpa todas as impressões pendentes de uma vez (só a fila;
+// nenhum pedido é apagado).
+async function limparFila(){
+  const pendentes = pedidos.filter(p => !p.impresso && !p.impressaoExcluida && p.estado !== 'concluido');
+  if (!pendentes.length){ alert('A fila de impressão já está vazia.'); return; }
+  if (!confirm('Limpar a fila de impressão?\n' + pendentes.length + ' ticket(s) pendente(s) saem da fila. Os pedidos continuam na cozinha e no relatório, só não imprimem.')) return;
+  filaImpressao = [];
+  pendentes.forEach(p => { p.impressaoExcluida = true; });
+  desenhar();
+  try{
+    await fetch('/api/pedido/excluir-impressao', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({todos: true})
+    });
+  }catch(e){ /* a próxima atualização confirma o estado */ }
+  atualizar();
+}
+
 // Enfileira pedidos ainda não impressos que estão na ativa
 // (pendente ou pronto pra buscar). Concluído antigo não reimprime.
 function enfileirarPendentes(){
   pedidos
-    .filter(p => !p.impresso && p.estado !== 'concluido')
+    .filter(p => !p.impresso && !p.impressaoExcluida && p.estado !== 'concluido')
     .sort((a,b) => a.numero - b.numero)
     .forEach(p => { if (!filaImpressao.includes(p.numero)) filaImpressao.push(p.numero); });
   imprimirProximo();
@@ -1440,9 +1484,13 @@ function desenhar(){
       ' (' + (p.pratos||1) + ((p.pratos||1) === 1 ? ' prato' : ' pratos') + ')</div>' +
     '<div class="det">' + p.itens.map(i => i.qtd + 'x ' + esc(i.nome)).join(', ') +
       ' · ' + reais(totalPedido(p)) + (p.hora ? ' · ' + esc(p.hora) : '') + '</div>' +
-    '<div class="' + (p.impresso ? 'selo-impresso' : 'selo-aguardando') + '">' +
-      (p.impresso ? '✔ já impresso' : '⏳ aguardando impressão') + '</div></div>' +
-    '<button class="reimprimir" onclick="reimprimir(' + p.numero + ')">🖨️ Reimprimir</button></div>'
+    '<div class="' + (p.impressaoExcluida ? 'selo-excluido' : (p.impresso ? 'selo-impresso' : 'selo-aguardando')) + '">' +
+      (p.impressaoExcluida ? '🚫 fora da fila de impressão' : (p.impresso ? '✔ já impresso' : '⏳ aguardando impressão')) + '</div></div>' +
+    '<div class="acoes-pedido">' +
+    '<button class="reimprimir" onclick="reimprimir(' + p.numero + ')">🖨️ Reimprimir</button>' +
+    ((!p.impresso && !p.impressaoExcluida)
+      ? '<button class="excluir-fila" onclick="excluirDaFila(' + p.numero + ')">🗑️ Excluir da fila</button>' : '') +
+    '</div></div>'
   ).join('') : '<p>Nenhum pedido ainda.</p>';
 }
 
@@ -1781,6 +1829,7 @@ void salvarPedidos() {
     o["churrascoFeito"] = p.churrascoFeito;
     o["criadoEmEpoch"] = p.criadoEmEpoch;  // data/hora real (0 = sem NTP)
     o["impresso"] = p.impresso;            // ticket já impresso
+    o["impressaoExcluida"] = p.impressaoExcluida;  // fora da fila de impressão
     // Guarda há quantos segundos o pedido entrou, pra recuperar o
     // tempo de espera depois de um reinício (aproximado).
     o["esperaSeg"] = (millis() - p.criadoEmMs) / 1000;
@@ -1821,6 +1870,7 @@ void carregarPedidos() {
       p.churrascoFeito = o["churrascoFeito"] | false;
       p.criadoEmEpoch = o["criadoEmEpoch"] | 0L;
       p.impresso = o["impresso"] | false;
+      p.impressaoExcluida = o["impressaoExcluida"] | false;
       unsigned long esperaSeg = o["esperaSeg"] | 0;
       p.criadoEmMs = millis() - esperaSeg * 1000UL;
       for (JsonObject io : o["itens"].as<JsonArray>()) {
@@ -1882,6 +1932,7 @@ void rotaNovoPedido() {
   p.pronto = false;
   p.churrascoFeito = false;
   p.impresso = false;
+  p.impressaoExcluida = false;
   p.criadoEmMs = millis();
   p.criadoEmEpoch = horaAtualEpoch();  // carimbo pro relatório (0 sem NTP)
   for (JsonObject io : doc["itens"].as<JsonArray>()) {
@@ -1933,6 +1984,7 @@ void rotaListarPedidos() {
     o["pronto"] = (p.estado != "pendente");  // compatibilidade
     o["churrascoFeito"] = p.churrascoFeito;
     o["impresso"] = p.impresso;
+    o["impressaoExcluida"] = p.impressaoExcluida;
     o["hora"] = horaTexto(p.criadoEmEpoch);   // "" se sem NTP
     o["total"] = totalDoPedido(p);
     o["esperaSeg"] = (millis() - p.criadoEmMs) / 1000;
@@ -2075,6 +2127,26 @@ void rotaPedidoImpresso() {
   int numero = doc["numero"] | 0;
   for (auto &p : pedidos)
     if (p.numero == numero) p.impresso = true;
+  salvarPedidos();
+  responderJson("{\"ok\":true}");
+}
+
+// Tela da impressora tirou o ticket da fila ("Excluir da fila" ou
+// "Limpar fila"): marca pra não imprimir, sem apagar o pedido —
+// ele continua na cozinha e no relatório. Com {"todos":true},
+// limpa todas as pendentes (não impressas e não concluídas).
+void rotaExcluirImpressao() {
+  JsonDocument doc;
+  deserializeJson(doc, server.arg("plain"));
+  int numero = doc["numero"] | 0;
+  bool todos = doc["todos"] | false;
+  for (auto &p : pedidos) {
+    if (todos) {
+      if (!p.impresso && p.estado != "concluido") p.impressaoExcluida = true;
+    } else if (p.numero == numero) {
+      p.impressaoExcluida = true;
+    }
+  }
   salvarPedidos();
   responderJson("{\"ok\":true}");
 }
@@ -2362,6 +2434,7 @@ void setup() {
   server.on("/api/pedido/churrasco-despachar", HTTP_POST, rotaChurrascoDespachar);
   server.on("/api/pedido/churrasco-feito", HTTP_POST, rotaChurrascoFeito);  // botão "Despachar pra cozinha"
   server.on("/api/pedido/impresso", HTTP_POST, rotaPedidoImpresso);
+  server.on("/api/pedido/excluir-impressao", HTTP_POST, rotaExcluirImpressao);
   server.on("/api/relatorio", HTTP_GET, rotaRelatorio);
   server.on("/api/relatorio/fechar-dia", HTTP_POST, rotaFecharDia);
 

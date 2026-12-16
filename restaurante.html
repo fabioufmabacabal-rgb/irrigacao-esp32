@@ -543,10 +543,12 @@ function restaurarExemplo(){
 
 /* ---------- Impressora ---------- */
 function telaImpressora(){
-  var html = '<h2 class="titulo nao-imprimir">🖨️ Impressora — tickets</h2>' +
-    '<p class="nao-imprimir" style="margin-bottom:8px">Um ticket por pedido. No ESP32, esta tela fica aberta no PC da impressora térmica e imprime sozinha a cada pedido novo.</p>';
-  var pedidos = estado.pedidos.slice().reverse();
-  if (!pedidos.length) html += '<div class="vazio">Nenhum pedido ainda</div>';
+  var html = '<h2 class="titulo nao-imprimir">🖨️ Impressora — fila de impressão</h2>' +
+    '<p class="nao-imprimir" style="margin-bottom:8px">Um ticket por pedido na fila. Excluir da fila só tira o ticket da impressão — o pedido continua na cozinha e no relatório. No ESP32, esta tela fica aberta no PC da impressora térmica e imprime sozinha a cada pedido novo.</p>';
+  var pedidos = estado.pedidos.filter(function(p){ return !p.impressaoExcluida; }).slice().reverse();
+  if (pedidos.length)
+    html += '<button class="acao vermelho nao-imprimir" onclick="limparFilaImpressao()">🗑️ Limpar fila (' + pedidos.length + ')</button>';
+  if (!pedidos.length) html += '<div class="vazio">Fila de impressão vazia 🎉</div>';
   html += pedidos.map(function(p){
     return '<div class="ticket"><h3>🍽️ RESTAURANTE</h3>' +
       '<div class="tl"><span>Pedido</span><b>' + p.numero + "</b></div>" +
@@ -559,10 +561,26 @@ function telaImpressora(){
           "</span><span>" + reais(i.qtd * i.preco) + "</span></div>";
       }).join("") +
       (p.obs ? "<hr><div>Obs.: " + esc(p.obs) + "</div>" : "") +
-      '<hr><div class="tl"><b>TOTAL</b><b>' + reais(totalPedido(p)) + "</b></div></div>";
+      '<hr><div class="tl"><b>TOTAL</b><b>' + reais(totalPedido(p)) + "</b></div>" +
+      '<button class="acao vermelho nao-imprimir" onclick="excluirDaFilaImpressao(' + p.numero + ')">🗑️ Excluir da fila</button></div>';
   }).join("");
-  html += '<button class="grande nao-imprimir" onclick="window.print()">🖨️ Imprimir tickets</button>';
+  if (pedidos.length)
+    html += '<button class="grande nao-imprimir" onclick="window.print()">🖨️ Imprimir tickets</button>';
   document.getElementById("tela-impressora").innerHTML = html;
+}
+function excluirDaFilaImpressao(numero){
+  if (!confirm("Excluir o pedido " + numero + " da fila de impressão?\nO pedido continua na cozinha e no relatório, só não imprime.")) return;
+  estado.pedidos.forEach(function(p){
+    if (p.numero === numero) p.impressaoExcluida = true;
+  });
+  salvar(); desenhar();
+}
+function limparFilaImpressao(){
+  var naFila = estado.pedidos.filter(function(p){ return !p.impressaoExcluida; });
+  if (!naFila.length) return;
+  if (!confirm("Limpar a fila de impressão?\n" + naFila.length + " ticket(s) saem da fila. Os pedidos continuam na cozinha e no relatório, só não imprimem.")) return;
+  naFila.forEach(function(p){ p.impressaoExcluida = true; });
+  salvar(); desenhar();
 }
 
 /* ---------- Relatório ---------- */
