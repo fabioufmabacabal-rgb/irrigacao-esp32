@@ -15,6 +15,8 @@
   nav a.ativo{background:#8b2500;color:#fff;border-color:#8b2500}
   main{max-width:820px;margin:0 auto;padding:20px 16px 60px}
   .oculto{display:none!important}
+  .conexao{text-align:center;padding:9px 12px;font-size:15px;font-weight:bold;background:#d5f5e3;color:#145a32}
+  .conexao.offline{background:#f9e79f;color:#7d6608}
   .estacoes{display:grid;gap:16px;max-width:620px;margin:8px auto}
   a.estacao{display:flex;align-items:center;gap:18px;text-decoration:none;color:#fff;border-radius:22px;padding:26px 24px;box-shadow:0 5px 16px rgba(58,42,26,.22)}
   a.estacao:active{transform:scale(.985)}
@@ -96,6 +98,7 @@
   <a href="#impressora" data-tela="impressora">🖨️ Impressora</a>
   <a href="#relatorio" data-tela="relatorio">📊 Relatório</a>
 </nav>
+<div class="conexao" id="conexao">☁️ Conectando ao sistema online…</div>
 <!-- O navegador bloqueia som automático: este botão libera o bip -->
 <div class="ativar-som-overlay oculto" id="ativar-som">
   <button class="ativar-som-btn" onclick="ativarSom()">🔊 Toque aqui para ativar o som</button>
@@ -112,7 +115,6 @@
 </main>
 <script>
 "use strict";
-var CHAVE = "restaurante-esp32-v3";
 var TOTAL_MESAS = 20;
 
 var CARDAPIO_PADRAO = [
@@ -175,26 +177,12 @@ var CARDAPIO_PADRAO = [
 ];
 
 function estadoPadrao(){
-  var agora = Date.now();
+  // Começo limpo: cardápio real de 56 itens, nenhum pedido.
   return {
     cardapio: JSON.parse(JSON.stringify(CARDAPIO_PADRAO)),
-    proximoNumero: 4,
-    geracao: agora,
-    pedidos: [
-      {numero:1, mesa:3, pratos:2, tipo:"local", obs:"Picanha ao ponto", estado:"pendente",
-       churrascoFeito:false, criadoEm:agora-12*60000,
-       itens:[{nome:"Picanha",qtd:2,preco:60,categoria:"Churrasco"},
-              {nome:"Arroz (baião ou cuxá)",qtd:1,preco:7,categoria:"Porções Extras"},
-              {nome:"Suco de maracujá",qtd:2,preco:10,categoria:"Sucos"}]},
-      {numero:2, mesa:5, pratos:3, tipo:"levar", obs:"", estado:"pendente",
-       churrascoFeito:false, criadoEm:agora-5*60000,
-       itens:[{nome:"Coxinha da asa",qtd:3,preco:30,categoria:"Churrasco"},
-              {nome:"Batata frita",qtd:1,preco:18,categoria:"Petiscos"}]},
-      {numero:3, mesa:2, pratos:2, tipo:"local", obs:"", estado:"concluido",
-       churrascoFeito:true, criadoEm:agora-40*60000,
-       itens:[{nome:"Misto (duas opções de carne)",qtd:2,preco:40,categoria:"Churrasco"},
-              {nome:"Refrigerante lata",qtd:2,preco:6,categoria:"Refrigerantes"}]}
-    ]
+    proximoNumero: 1,
+    geracao: Date.now(),
+    pedidos: []
   };
 }
 
@@ -203,8 +191,22 @@ function estadoPadrao(){
 // (nunca some da cozinha), número ausente/inválido ganha um número
 // novo, e o contador nunca repete número de pedido aberto.
 // Pedido válido nenhum é apagado aqui.
+function comoLista(v){
+  if (Array.isArray(v)) return v;
+  if (v && typeof v === "object")
+    return Object.keys(v).sort(function(a,b){ return Number(a)-Number(b); })
+      .map(function(k){ return v[k]; });
+  return [];
+}
 function normalizarEstado(e){
-  if (!e || !Array.isArray(e.cardapio) || !Array.isArray(e.pedidos)) return null;
+  if (!e || typeof e !== "object") return null;
+  e.cardapio = comoLista(e.cardapio).filter(function(i){ return i && typeof i === "object"; })
+    .map(function(i){
+      return {nome:String(i.nome || "Item"), preco:Number(i.preco) || 0,
+              categoria:String(i.categoria || "Pratos"), disponivel:i.disponivel !== false};
+    });
+  if (!e.cardapio.length) e.cardapio = JSON.parse(JSON.stringify(CARDAPIO_PADRAO));
+  e.pedidos = comoLista(e.pedidos);
   e.geracao = Number(e.geracao) || 0;
   e.pedidos = e.pedidos.filter(function(p){ return p && typeof p === "object"; });
   var maior = 0;
@@ -212,7 +214,7 @@ function normalizarEstado(e){
     if (p.estado === "pronto-buscar") p.estado = "pronto";
     if (["pendente","pronto","concluido"].indexOf(p.estado) < 0)
       p.estado = p.pronto ? "concluido" : "pendente";
-    if (!Array.isArray(p.itens)) p.itens = [];
+    p.itens = comoLista(p.itens);
     p.itens = p.itens.filter(function(i){ return i && typeof i === "object"; })
       .map(function(i){
         return {nome:String(i.nome || "Item"), qtd:Number(i.qtd) || 1,
@@ -223,6 +225,7 @@ function normalizarEstado(e){
     p.tipo = p.tipo === "levar" ? "levar" : "local";
     p.obs = String(p.obs || "");
     p.churrascoFeito = !!p.churrascoFeito;
+    p.impressaoExcluida = !!p.impressaoExcluida;
     if (p.churrascoFeito) p.temChurrasco = true;
     if (!Number(p.criadoEm)) p.criadoEm = Date.now();
     var n = Number(p.numero);
@@ -253,75 +256,157 @@ function normalizarEstado(e){
   return e;
 }
 
-var ultimoSalvo = null;  // último conteúdo conhecido do localStorage
-function lerSalvo(chave){
-  try {
-    var raw = localStorage.getItem(chave);
-    if (!raw) return null;
-    var e = normalizarEstado(JSON.parse(raw));
-    if (e && chave === CHAVE) ultimoSalvo = raw;
-    return e;
-  } catch (err) { return null; }
-}
+/* ---------- Estado online (Firebase) ---------- */
+// O estado (cardápio, pedidos, contador) mora no Firebase Realtime
+// Database, então pedido enviado no celular aparece no tablet e
+// vice-versa. Cada tela relê o banco a cada 2 segundos. Antes de
+// qualquer ação, relê o estado mais recente e grava de volta com
+// ETag condicional (if-match): se outro aparelho gravou no meio, o
+// Firebase recusa (412) e a ação é refeita sobre o estado novo, sem
+// sobrescrever o pedido de ninguém. O localStorage fica só como
+// cache pra mostrar a última cópia quando estiver sem conexão.
+var FIREBASE_URL = "https://espaco-grill-default-rtdb.firebaseio.com/espacoGrill/estado.json";
+var CHAVE_CACHE = "restaurante-esp32-online-cache-v1";
+var online = false;
+var sincronizando = false;
+var gravando = false;
+var ultimoRemotoTxt = null;
 
-var estado = lerSalvo(CHAVE);
-if (!estado){
-  // Migração: se esta versão ainda não salvou nada, aproveita os
-  // pedidos de uma versão anterior da página (chave antiga), já com
-  // o cardápio real atual. Se já existe dado desta versão, ele manda.
-  estado = lerSalvo("restaurante-esp32-v2") || lerSalvo("restaurante-esp32-v1");
-  if (estado) estado.cardapio = JSON.parse(JSON.stringify(CARDAPIO_PADRAO));
-  else estado = estadoPadrao();
-}
+var estado = null;
+try {
+  var cacheTxt = localStorage.getItem(CHAVE_CACHE);
+  if (cacheTxt) estado = normalizarEstado(JSON.parse(cacheTxt));
+} catch (e) {}
+if (!estado) estado = estadoPadrao();
+else ultimoRemotoTxt = JSON.stringify(estado);
 
-// Salva e CONFERE relendo: se o navegador bloquear o armazenamento,
-// devolve false pra tela avisar, em vez de o pedido sumir em silêncio.
-function salvar(){
-  try {
-    var txt = JSON.stringify(estado);
-    localStorage.setItem(CHAVE, txt);
-    ultimoSalvo = localStorage.getItem(CHAVE);
-    return ultimoSalvo === txt;
-  } catch (e) { return false; }
-}
-
-// Relê o que está salvo antes de desenhar/mexer. Sem isto, uma aba
-// antiga/congelada no celular (que perdeu o evento "storage") mostra
-// a cozinha sem o pedido novo — e qualquer ação nela sobrescrevia o
-// salvamento e APAGAVA o pedido criado na outra aba.
-function recarregarSalvo(){
-  var raw;
-  try { raw = localStorage.getItem(CHAVE); } catch (e) { return false; }
-  if (!raw || raw === ultimoSalvo) return false;
-  var novo;
-  try { novo = normalizarEstado(JSON.parse(raw)); } catch (e) { return false; }
-  if (!novo) return false;
-  // Proteção extra: pedido aberto que esta aba conhece e o salvamento
-  // não tem (foi sobrescrito por uma aba velha) volta pra lista, em
-  // vez de sumir. "Restaurar dados de exemplo" troca a geração e
-  // desliga essa proteção, pra restauração valer de verdade.
-  var extras = [];
-  if ((estado.geracao || 0) === (novo.geracao || 0)){
-    var chaves = {};
-    novo.pedidos.forEach(function(p){ chaves[p.numero + "|" + p.criadoEm] = true; });
-    extras = estado.pedidos.filter(function(p){
-      return p.estado !== "concluido" && !chaves[p.numero + "|" + p.criadoEm];
-    });
+function atualizarStatusConexao(){
+  var el = document.getElementById("conexao");
+  if (!el) return;
+  if (online){
+    el.className = "conexao";
+    el.textContent = "☁️ Online — sincronizado entre os aparelhos";
+  } else {
+    el.className = "conexao offline";
+    el.textContent = "⚠️ Sem conexão — mostrando a última cópia salva neste aparelho. Confira a internet.";
   }
-  estado = novo;
-  ultimoSalvo = raw;
-  if (extras.length){
-    extras.forEach(function(p){
-      var conflito = estado.pedidos.some(function(q){
-        return q.estado !== "concluido" && q.numero === p.numero;
+}
+function salvarCache(){
+  try { localStorage.setItem(CHAVE_CACHE, JSON.stringify(estado)); } catch (e) {}
+}
+function buscarRemoto(){
+  return fetch(FIREBASE_URL, {cache:"no-store", headers:{"X-Firebase-ETag":"true"}})
+    .then(function(r){
+      if (!r.ok) throw new Error("Firebase respondeu " + r.status);
+      return r.json().then(function(dados){
+        return {dados:dados, etag:r.headers.get("ETag")};
       });
-      if (conflito) p.numero = estado.proximoNumero++;
-      estado.pedidos.push(p);
     });
-    estado = normalizarEstado(estado);
-    salvar();
+}
+// Grava o estado inteiro. Com ETag, só grava se ninguém mexeu desde
+// a leitura; devolve false se houve conflito (412).
+function gravarRemoto(etag){
+  var cabecalhos = {"Content-Type":"application/json"};
+  if (etag) cabecalhos["if-match"] = etag;
+  return fetch(FIREBASE_URL, {method:"PUT", headers:cabecalhos,
+                              body:JSON.stringify(estado)})
+    .then(function(r){
+      if (r.status === 412) return false;
+      if (!r.ok) throw new Error("Firebase respondeu " + r.status);
+      online = true;
+      ultimoRemotoTxt = JSON.stringify(estado);
+      salvarCache();
+      atualizarStatusConexao();
+      return true;
+    });
+}
+function editandoTexto(){
+  var a = document.activeElement;
+  return a && (a.tagName === "TEXTAREA" ||
+    ((a.tagName === "INPUT" || a.tagName === "SELECT") &&
+     document.getElementById("tela-admin").contains(a)));
+}
+// Polling: relê o banco e atualiza a tela (com bip) se algo mudou.
+function sincronizarRemoto(){
+  if (sincronizando || gravando) return Promise.resolve();
+  sincronizando = true;
+  return buscarRemoto().then(function(r){
+    online = true;
+    atualizarStatusConexao();
+    if (r.dados == null){
+      // Banco vazio na primeira abertura: semeia cardápio real, sem pedidos.
+      estado = estadoPadrao();
+      return gravarRemoto(r.etag).then(function(){ desenhar(); });
+    }
+    var novo = normalizarEstado(r.dados);
+    if (!novo) return;
+    var txt = JSON.stringify(novo);
+    if (txt === ultimoRemotoTxt) return;
+    var anterior = estado;
+    estado = novo;
+    ultimoRemotoTxt = txt;
+    salvarCache();
+    detectarBip(anterior);
+    guardarObs();
+    if (!editandoTexto()) desenhar();
+  }).catch(function(){
+    online = false;
+    atualizarStatusConexao();
+  }).then(function(){ sincronizando = false; });
+}
+// Toda ação que altera o estado passa por aqui: relê o mais recente,
+// aplica a mudança e grava com ETag. Em conflito, refaz sobre o
+// estado novo (até 3 tentativas). Sem conexão, nada é alterado e a
+// pessoa é avisada — melhor que gravar por cima do outro aparelho.
+var filaAcoes = Promise.resolve();
+function executarAcao(mutacao, opcoes){
+  // Ações em fila: toque rápido (retirar e já zerar, por exemplo)
+  // espera a gravação anterior terminar, em vez de ser descartado.
+  var resultado = filaAcoes.then(function(){ return executarAcaoInterna(mutacao, opcoes); });
+  filaAcoes = resultado.then(function(){}, function(){});
+  return resultado;
+}
+function executarAcaoInterna(mutacao, opcoes){
+  opcoes = opcoes || {};
+  gravando = true;
+  var tentativa = 0;
+  function passo(){
+    tentativa++;
+    return buscarRemoto().then(function(r){
+      online = true;
+      atualizarStatusConexao();
+      if (r.dados == null) estado = estadoPadrao();
+      else {
+        var novo = normalizarEstado(r.dados);
+        if (!novo) throw new Error("estado inválido no banco");
+        estado = novo;
+      }
+      var resultado = mutacao();
+      if (resultado === false){
+        ultimoRemotoTxt = JSON.stringify(estado);
+        salvarCache();
+        if (!opcoes.semDesenhar) desenhar();
+        return {ok:false, motivo:"cancelado"};
+      }
+      return gravarRemoto(r.etag).then(function(gravou){
+        if (gravou){
+          if (!opcoes.semDesenhar) desenhar();
+          return {ok:true, resultado:resultado};
+        }
+        if (tentativa < 3) return passo();
+        alert("Outro aparelho mexeu no sistema ao mesmo tempo. Confira a tela e tente de novo.");
+        return sincronizarRemoto().then(function(){ return {ok:false, motivo:"conflito"}; });
+      });
+    });
   }
-  return true;
+  return passo().catch(function(){
+    online = false;
+    atualizarStatusConexao();
+    if (!opcoes.silencioso)
+      alert("⚠️ Sem conexão com o sistema online. Nada foi alterado — confira a internet e tente de novo.");
+    desenhar();
+    return {ok:false, motivo:"offline"};
+  }).then(function(res){ gravando = false; return res; });
 }
 function reais(v){ return "R$ " + Number(v).toFixed(2).replace(".", ","); }
 function esc(s){
@@ -522,6 +607,7 @@ function mudarQtd(idx, d){
   if (q <= 0) delete garcom.carrinho[idx]; else garcom.carrinho[idx] = q;
   telaGarcom();
 }
+
 function enviarPedido(){
   guardarObs();
   var indices = Object.keys(garcom.carrinho);
@@ -532,29 +618,34 @@ function enviarPedido(){
     return {nome:i.nome, qtd:garcom.carrinho[idx], preco:i.preco, categoria:i.categoria};
   });
   var mesa = garcom.mesa, pratos = garcom.pratos, tipo = garcom.tipo, obs = garcom.obs;
-  recarregarSalvo();  // numera pelo contador mais recente, sem sobrescrever outra aba
-  var numero = estado.proximoNumero++;
-  estado.pedidos.push({
-    numero:numero, mesa:mesa, pratos:pratos, tipo:tipo,
-    obs:obs, estado:"pendente", churrascoFeito:false,
-    criadoEm:Date.now(), itens:itens
+  executarAcao(function(){
+    var numero = estado.proximoNumero++;
+    estado.pedidos.push({
+      numero:numero, mesa:mesa, pratos:pratos, tipo:tipo,
+      obs:obs, estado:"pendente", churrascoFeito:false,
+      criadoEm:Date.now(), itens:itens
+    });
+    return numero;
+  }, {silencioso:true}).then(function(res){
+    if (res.ok){
+      garcom = {mesa:null, pratos:2, tipo:"local", carrinho:{}, obs:"",
+                msg:"✅ Pedido " + res.resultado + " enviado pra cozinha!"};
+    } else if (res.motivo === "offline"){
+      garcom.msg = "⚠️ Sem conexão: o pedido NÃO foi enviado. Confira a internet e toque em enviar de novo.";
+    }
+    desenhar();
   });
-  var salvou = salvar();
-  garcom = {mesa:null, pratos:2, tipo:"local", carrinho:{}, obs:"",
-            msg: salvou
-              ? "✅ Pedido " + numero + " enviado pra cozinha!"
-              : "⚠️ Pedido " + numero + " criado, mas o navegador não deixou salvar. Não feche esta aba e avise a cozinha."};
-  telaGarcom();
-}
-function retirei(numero){
-  recarregarSalvo();
-  estado.pedidos.forEach(function(p){
-    if (p.numero === numero && p.estado === "pronto") p.estado = "concluido";
-  });
-  salvar(); desenhar();
 }
 
-/* ---------- Cozinha ---------- */
+function retirei(numero){
+  executarAcao(function(){
+    var achou = false;
+    estado.pedidos.forEach(function(p){
+      if (p.numero === numero && p.estado === "pronto"){ p.estado = "concluido"; achou = true; }
+    });
+    return achou ? true : false;
+  });
+}
 function telaCozinha(){
   var pendentes = estado.pedidos.filter(function(p){ return p.estado === "pendente"; });
   var prontos = estado.pedidos.filter(function(p){ return p.estado === "pronto"; });
@@ -597,15 +688,16 @@ function telaCozinha(){
   }
   document.getElementById("tela-cozinha").innerHTML = html;
 }
-function pedidoPronto(numero){
-  recarregarSalvo();
-  estado.pedidos.forEach(function(p){
-    if (p.numero === numero && p.estado === "pendente") p.estado = "pronto";
-  });
-  salvar(); desenhar();
-}
 
-/* ---------- Churrasco ---------- */
+function pedidoPronto(numero){
+  executarAcao(function(){
+    var achou = false;
+    estado.pedidos.forEach(function(p){
+      if (p.numero === numero && p.estado === "pendente"){ p.estado = "pronto"; achou = true; }
+    });
+    return achou ? true : false;
+  });
+}
 function telaChurrasco(){
   var pendentes = estado.pedidos.filter(function(p){
     return p.estado === "pendente" && !p.churrascoFeito &&
@@ -639,15 +731,18 @@ function telaChurrasco(){
   }
   document.getElementById("tela-churrasco").innerHTML = html;
 }
-function despacharChurrasco(numero){
-  recarregarSalvo();
-  estado.pedidos.forEach(function(p){
-    if (p.numero === numero && p.estado === "pendente"){ p.churrascoFeito = true; p.temChurrasco = true; }
-  });
-  salvar(); desenhar();
-}
 
-/* ---------- Admin ---------- */
+function despacharChurrasco(numero){
+  executarAcao(function(){
+    var achou = false;
+    estado.pedidos.forEach(function(p){
+      if (p.numero === numero && p.estado === "pendente" && !p.churrascoFeito){
+        p.churrascoFeito = true; p.temChurrasco = true; achou = true;
+      }
+    });
+    return achou ? true : false;
+  });
+}
 function telaAdmin(){
   var html = '<h2 class="titulo">⚙️ Admin — cardápio</h2>' +
     "<p style=\"margin-bottom:12px\">Edite nome, preço e categoria. As mudanças valem na hora pra tela do garçom.</p>";
@@ -662,7 +757,7 @@ function telaAdmin(){
       '<button class="mini excluir" onclick="excluirItem(' + idx + ')">Excluir</button></div>';
   }).join("");
   html += '<button class="grande" onclick="adicionarItem()">➕ Adicionar item</button>' +
-    '<button class="acao cinza" onclick="restaurarExemplo()">↩️ Restaurar dados de exemplo</button>';
+    '<button class="acao cinza" onclick="restaurarExemplo()">↩️ Restaurar cardápio padrão e limpar pedidos</button>';
   var abertos = estado.pedidos.filter(function(p){ return p.estado !== "concluido"; }).length;
   html += '<h3 class="categoria">🔢 Contagem de pedidos</h3>' +
     '<div class="painel"><p>O próximo pedido criado será o <b>Pedido ' + estado.proximoNumero + '</b>.' +
@@ -670,53 +765,69 @@ function telaAdmin(){
     '</p><button class="acao vermelho" onclick="zerarContagem()">🔢 Zerar contagem de pedidos</button></div>';
   document.getElementById("tela-admin").innerHTML = html;
 }
+
 function editarItem(idx, campo, valor){
-  recarregarSalvo();
-  if (campo === "preco") estado.cardapio[idx].preco = Math.max(0, parseFloat(valor) || 0);
-  else estado.cardapio[idx][campo] = valor;
-  salvar();
+  executarAcao(function(){
+    if (!estado.cardapio[idx]) return false;
+    if (campo === "preco") estado.cardapio[idx].preco = Math.max(0, parseFloat(valor) || 0);
+    else estado.cardapio[idx][campo] = valor;
+    return true;
+  }, {semDesenhar:true});
 }
+
 function alternarItem(idx){
-  recarregarSalvo();
-  estado.cardapio[idx].disponivel = !estado.cardapio[idx].disponivel;
-  salvar(); telaAdmin();
+  executarAcao(function(){
+    if (!estado.cardapio[idx]) return false;
+    estado.cardapio[idx].disponivel = !estado.cardapio[idx].disponivel;
+    return true;
+  });
 }
+
 function excluirItem(idx){
-  recarregarSalvo();
-  estado.cardapio.splice(idx, 1);
-  garcom.carrinho = {};
-  salvar(); telaAdmin();
+  executarAcao(function(){
+    if (!estado.cardapio[idx]) return false;
+    estado.cardapio.splice(idx, 1);
+    garcom.carrinho = {};
+    return true;
+  });
 }
+
 function adicionarItem(){
-  recarregarSalvo();
-  estado.cardapio.push({nome:"Novo item", preco:10, categoria:"Pratos", disponivel:true});
-  salvar(); telaAdmin();
+  executarAcao(function(){
+    estado.cardapio.push({nome:"Novo item", preco:10, categoria:"Pratos", disponivel:true});
+    return true;
+  });
 }
+
 function zerarContagem(){
-  recarregarSalvo();
-  var abertos = estado.pedidos.filter(function(p){ return p.estado !== "concluido"; }).length;
-  if (abertos){
-    alert("Não dá pra zerar agora: há " + abertos + " pedido(s) aberto(s) (pendente ou aguardando retirada).\n" +
-      "Conclua todos primeiro — assim nenhum pedido aberto fica com número repetido.");
-    return;
-  }
   if (!confirm("Zerar a contagem de pedidos?\n\n" +
     "O próximo pedido criado será o Pedido 1, depois 2, 3...\n" +
     "Os pedidos já concluídos continuam no relatório e na impressão com os números antigos — nada é apagado.")) return;
-  estado.proximoNumero = 1;
-  salvar(); telaAdmin();
-  alert("✅ Contagem zerada! O próximo pedido será o Pedido 1.");
-}
-function restaurarExemplo(){
-  estado = estadoPadrao();
-  garcom = {mesa:null, pratos:2, tipo:"local", carrinho:{}, obs:"", msg:""};
-  salvar(); desenhar();
+  executarAcao(function(){
+    var abertos = estado.pedidos.filter(function(p){ return p.estado !== "concluido"; }).length;
+    if (abertos){
+      alert("Não dá pra zerar agora: há " + abertos + " pedido(s) aberto(s) (pendente ou aguardando retirada).\n" +
+        "Conclua todos primeiro — assim nenhum pedido aberto fica com número repetido.");
+      return false;
+    }
+    estado.proximoNumero = 1;
+    return true;
+  }).then(function(res){
+    if (res.ok) alert("✅ Contagem zerada! O próximo pedido será o Pedido 1.");
+  });
 }
 
-/* ---------- Impressora ---------- */
+function restaurarExemplo(){
+  if (!confirm("Restaurar o cardápio padrão e apagar TODOS os pedidos do sistema online?\nIsso vale pra todos os aparelhos.")) return;
+  executarAcao(function(){
+    estado = estadoPadrao();
+    garcom = {mesa:null, pratos:2, tipo:"local", carrinho:{}, obs:"", msg:""};
+    return true;
+  });
+}
 function telaImpressora(){
   var html = '<h2 class="titulo nao-imprimir">🖨️ Impressora — fila de impressão</h2>' +
-    '<p class="nao-imprimir" style="margin-bottom:8px">Um ticket por pedido na fila. Excluir da fila só tira o ticket da impressão — o pedido continua na cozinha e no relatório. No ESP32, esta tela fica aberta no PC da impressora térmica e imprime sozinha a cada pedido novo.</p>';
+    '<p class="nao-imprimir" style="margin-bottom:8px">Um ticket por pedido na fila. Excluir da fila só tira o ticket da impressão — o pedido continua na cozinha e no relatório. Deixe esta tela aberta no PC da impressora térmica.</p>';
   var pedidos = estado.pedidos.filter(function(p){ return !p.impressaoExcluida; }).slice().reverse();
   if (pedidos.length)
     html += '<button class="acao vermelho nao-imprimir" onclick="limparFilaImpressao()">🗑️ Limpar fila (' + pedidos.length + ')</button>';
@@ -740,24 +851,27 @@ function telaImpressora(){
     html += '<button class="grande nao-imprimir" onclick="window.print()">🖨️ Imprimir tickets</button>';
   document.getElementById("tela-impressora").innerHTML = html;
 }
+
 function excluirDaFilaImpressao(numero){
-  recarregarSalvo();
   if (!confirm("Excluir o pedido " + numero + " da fila de impressão?\nO pedido continua na cozinha e no relatório, só não imprime.")) return;
-  estado.pedidos.forEach(function(p){
-    if (p.numero === numero) p.impressaoExcluida = true;
+  executarAcao(function(){
+    var achou = false;
+    estado.pedidos.forEach(function(p){
+      if (p.numero === numero && !p.impressaoExcluida){ p.impressaoExcluida = true; achou = true; }
+    });
+    return achou ? true : false;
   });
-  salvar(); desenhar();
 }
+
 function limparFilaImpressao(){
-  recarregarSalvo();
   var naFila = estado.pedidos.filter(function(p){ return !p.impressaoExcluida; });
   if (!naFila.length) return;
   if (!confirm("Limpar a fila de impressão?\n" + naFila.length + " ticket(s) saem da fila. Os pedidos continuam na cozinha e no relatório, só não imprimem.")) return;
-  naFila.forEach(function(p){ p.impressaoExcluida = true; });
-  salvar(); desenhar();
+  executarAcao(function(){
+    estado.pedidos.forEach(function(p){ p.impressaoExcluida = true; });
+    return true;
+  });
 }
-
-/* ---------- Relatório ---------- */
 function telaRelatorio(){
   var concluidos = estado.pedidos.filter(function(p){ return p.estado === "concluido"; });
   var total = concluidos.reduce(function(s,p){ return s + totalPedido(p); }, 0);
@@ -793,25 +907,29 @@ function telaRelatorio(){
     '<button class="acao vermelho" onclick="fecharDia()">🌙 Fechar o dia</button>';
   document.getElementById("tela-relatorio").innerHTML = html;
 }
+
 function baixarCsv(){
-  recarregarSalvo();
-  var linhas = ["pedido;mesa;pratos;tipo;hora;total"];
-  estado.pedidos.filter(function(p){ return p.estado === "concluido"; }).forEach(function(p){
-    linhas.push([p.numero, p.mesa, p.pratos, p.tipo, hora(p.criadoEm),
-                 totalPedido(p).toFixed(2).replace(".", ",")].join(";"));
+  sincronizarRemoto().then(function(){
+    var linhas = ["pedido;mesa;pratos;tipo;hora;total"];
+    estado.pedidos.filter(function(p){ return p.estado === "concluido"; }).forEach(function(p){
+      linhas.push([p.numero, p.mesa, p.pratos, p.tipo, hora(p.criadoEm),
+                   totalPedido(p).toFixed(2).replace(".", ",")].join(";"));
+    });
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([linhas.join("\n")], {type:"text/csv"}));
+    a.download = "relatorio-restaurante.csv";
+    a.click();
+    URL.revokeObjectURL(a.href);
   });
-  var a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([linhas.join("\n")], {type:"text/csv"}));
-  a.download = "relatorio-restaurante.csv";
-  a.click();
-  URL.revokeObjectURL(a.href);
-}
-function fecharDia(){
-  recarregarSalvo();
-  estado.pedidos = estado.pedidos.filter(function(p){ return p.estado !== "concluido"; });
-  salvar(); desenhar();
 }
 
+function fecharDia(){
+  if (!confirm("Fechar o dia? Os pedidos concluídos saem do relatório. Pedidos abertos continuam.")) return;
+  executarAcao(function(){
+    estado.pedidos = estado.pedidos.filter(function(p){ return p.estado !== "concluido"; });
+    return true;
+  });
+}
 /* ---------- Navegação ---------- */
 var TELAS = ["inicio","garcom","cozinha","churrasco","admin","impressora","relatorio"];
 function telaAtual(){
@@ -819,7 +937,6 @@ function telaAtual(){
   return TELAS.indexOf(h) >= 0 ? h : "inicio";
 }
 function desenhar(){
-  recarregarSalvo();
   var atual = telaAtual();
   TELAS.forEach(function(t){
     document.getElementById("tela-" + t).classList.toggle("oculto", t !== atual);
@@ -833,9 +950,9 @@ function desenhar(){
 }
 window.addEventListener("hashchange", desenhar);
 
-// Bip quando outra aba/tela muda algo relevante. O evento storage
-// não dispara na aba que fez a ação, então quem agiu não ouve o
-// próprio bip, e não há loop.
+// Bip quando chega mudança de outro aparelho (ou outra aba) pelo
+// polling. Quem fez a ação já gravou o estado novo, então o polling
+// seguinte não detecta novidade e não apita pra si mesmo.
 function detectarBip(anterior){
   try {
     var antes = {};
@@ -858,27 +975,15 @@ function detectarBip(anterior){
     });
   } catch (err) {}
 }
-function sincronizarTela(){
-  var anterior = estado;
-  if (!recarregarSalvo()) return;
-  detectarBip(anterior);
-  guardarObs();
-  desenhar();
-}
-window.addEventListener("storage", function(e){
-  if (e.key === CHAVE) sincronizarTela();
-});
-// Aba que volta do segundo plano/congelada no celular pode ter
-// perdido o evento storage: relê ao voltar e a cada 3 segundos,
-// igual às telas do ESP32.
-window.addEventListener("focus", sincronizarTela);
-window.addEventListener("pageshow", sincronizarTela);
+window.addEventListener("focus", sincronizarRemoto);
+window.addEventListener("pageshow", sincronizarRemoto);
 document.addEventListener("visibilitychange", function(){
-  if (!document.hidden) sincronizarTela();
+  if (!document.hidden) sincronizarRemoto();
 });
-setInterval(sincronizarTela, 3000);
-salvar();
+setInterval(sincronizarRemoto, 2000);
+atualizarStatusConexao();
 desenhar();
+sincronizarRemoto();
 </script>
 </body>
 </html>
