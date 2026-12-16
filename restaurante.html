@@ -75,6 +75,13 @@
   .resumo .caixa{background:#fff;border:1px solid #ecd9c3;border-radius:16px;padding:18px;text-align:center}
   .resumo .valor{font-size:28px;font-weight:bold;color:#8b2500}
   .resumo .rotulo{color:#8a6d4f;margin-top:4px}
+  .periodos{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
+  .periodo{padding:12px 16px;font-size:16px;font-weight:bold;border:2px solid #e0b48c;border-radius:999px;background:#fff;color:#8b2500;cursor:pointer}
+  .periodo.sel{background:#117a65;color:#fff;border-color:#117a65}
+  .periodo-custom{display:grid;grid-template-columns:1fr 1fr auto;gap:10px;align-items:end;margin:10px 0 16px}
+  .periodo-custom label{font-weight:bold;color:#6b5540}
+  .periodo-custom input{margin-top:6px}
+  @media(max-width:640px){.periodo-custom{grid-template-columns:1fr 1fr}.periodo-custom .acao{grid-column:1/-1;margin-top:0}}
   @media(max-width:640px){.admin-item{grid-template-columns:1fr 1fr}.nome{font-size:25px}}
   .ativar-som-overlay{position:fixed;inset:0;background:rgba(20,12,6,.88);z-index:1000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:24px;text-align:center}
   .ativar-som-btn{background:#27ae60;color:#fff;border:none;border-radius:18px;padding:28px 36px;font-size:28px;font-weight:bold;cursor:pointer;box-shadow:0 8px 30px rgba(0,0,0,.45);animation:pulsar-som 1.2s ease-in-out infinite;max-width:92vw}
@@ -182,7 +189,8 @@ function estadoPadrao(){
     cardapio: JSON.parse(JSON.stringify(CARDAPIO_PADRAO)),
     proximoNumero: 1,
     geracao: Date.now(),
-    pedidos: []
+    pedidos: [],
+    fechamentos: []
   };
 }
 
@@ -207,6 +215,7 @@ function normalizarEstado(e){
     });
   if (!e.cardapio.length) e.cardapio = JSON.parse(JSON.stringify(CARDAPIO_PADRAO));
   e.pedidos = comoLista(e.pedidos);
+  e.fechamentos = comoLista(e.fechamentos).map(Number).filter(function(t){ return t > 0; });
   e.geracao = Number(e.geracao) || 0;
   e.pedidos = e.pedidos.filter(function(p){ return p && typeof p === "object"; });
   var maior = 0;
@@ -228,6 +237,11 @@ function normalizarEstado(e){
     p.impressaoExcluida = !!p.impressaoExcluida;
     if (p.churrascoFeito) p.temChurrasco = true;
     if (!Number(p.criadoEm)) p.criadoEm = Date.now();
+    p.criadoEm = Number(p.criadoEm);
+    // Histórico do relatório: pedido concluído guarda a data/hora da
+    // conclusão. Nos concluídos antigos, sem esse campo, vale a data
+    // de criação (melhor aproximação disponível).
+    p.concluidoEm = Number(p.concluidoEm) || (p.estado === "concluido" ? p.criadoEm : null);
     var n = Number(p.numero);
     p.numero = (isFinite(n) && n > 0) ? Math.floor(n) : null;
     if (p.numero && p.numero > maior) maior = p.numero;
@@ -253,6 +267,14 @@ function normalizarEstado(e){
     if (p.estado !== "concluido" && e.proximoNumero <= p.numero)
       e.proximoNumero = p.numero + 1;
   });
+  // Retenção do histórico: concluídos ficam guardados por pelo menos
+  // 60 dias pra consulta no relatório. A limpeza automática só tira
+  // concluído com MAIS de 60 dias — pedido aberto nunca é removido.
+  var limiteHistorico = Date.now() - 60 * 24 * 60 * 60 * 1000;
+  e.pedidos = e.pedidos.filter(function(p){
+    return p.estado !== "concluido" || (p.concluidoEm || p.criadoEm) >= limiteHistorico;
+  });
+  e.fechamentos = e.fechamentos.filter(function(t){ return t >= limiteHistorico; });
   return e;
 }
 
@@ -324,7 +346,8 @@ function editandoTexto(){
   var a = document.activeElement;
   return a && (a.tagName === "TEXTAREA" ||
     ((a.tagName === "INPUT" || a.tagName === "SELECT") &&
-     document.getElementById("tela-admin").contains(a)));
+     (document.getElementById("tela-admin").contains(a) ||
+      document.getElementById("tela-relatorio").contains(a))));
 }
 // Polling: relê o banco e atualiza a tela (com bip) se algo mudou.
 function sincronizarRemoto(){
@@ -505,7 +528,7 @@ function telaInicio(){
     ["churrasco","🔥","Churrasco","Um cartão por mesa; despacha e avisa a cozinha"],
     ["admin","⚙️","Admin","Cardápio, preços e disponibilidade"],
     ["impressora","🖨️","Impressora","Ticket de cada pedido, pronto pra imprimir"],
-    ["relatorio","📊","Relatório","Vendas do dia, ranking e fechamento"]
+    ["relatorio","📊","Relatório","Vendas por período, histórico de 60 dias e fechamento"]
   ];
   document.getElementById("tela-inicio").innerHTML =
     '<div class="estacoes">' + estacoes.map(function(e){
@@ -641,7 +664,9 @@ function retirei(numero){
   executarAcao(function(){
     var achou = false;
     estado.pedidos.forEach(function(p){
-      if (p.numero === numero && p.estado === "pronto"){ p.estado = "concluido"; achou = true; }
+      if (p.numero === numero && p.estado === "pronto"){
+        p.estado = "concluido"; p.concluidoEm = Date.now(); achou = true;
+      }
     });
     return achou ? true : false;
   });
@@ -872,8 +897,75 @@ function limparFilaImpressao(){
     return true;
   });
 }
+/* ---------- Relatório com histórico (60 dias) ---------- */
+// Pedidos concluídos ficam no banco por pelo menos 60 dias, com a
+// data/hora da conclusão. A consulta filtra por esse momento.
+// "Fechar o dia" só registra o fechamento — não apaga histórico.
+var relatorioFiltro = {tipo:"hoje", inicio:"", fim:""};
+
+function inicioDoDia(d){
+  var x = new Date(d); x.setHours(0,0,0,0); return x;
+}
+function somarDias(d, n){
+  var x = new Date(d); x.setDate(x.getDate() + n); return x;
+}
+function dataInput(d){
+  return d.getFullYear() + "-" + ("0"+(d.getMonth()+1)).slice(-2) + "-" +
+    ("0"+d.getDate()).slice(-2);
+}
+function dataCurta(ts){
+  var d = new Date(ts);
+  return ("0"+d.getDate()).slice(-2) + "/" + ("0"+(d.getMonth()+1)).slice(-2) +
+    "/" + d.getFullYear();
+}
+// Devolve {inicio, fimExclusivo, rotulo} do período escolhido.
+function periodoRelatorio(){
+  var hoje = inicioDoDia(new Date());
+  var t = relatorioFiltro.tipo;
+  if (t === "ontem")
+    return {inicio:somarDias(hoje,-1), fim:hoje, rotulo:"Ontem (" + dataCurta(somarDias(hoje,-1)) + ")"};
+  if (t === "7" || t === "30" || t === "60"){
+    var n = Number(t);
+    return {inicio:somarDias(hoje,-(n-1)), fim:somarDias(hoje,1),
+            rotulo:"Últimos " + n + " dias (" + dataCurta(somarDias(hoje,-(n-1))) +
+              " a " + dataCurta(hoje) + ")"};
+  }
+  if (t === "custom" && relatorioFiltro.inicio && relatorioFiltro.fim){
+    var ini = inicioDoDia(new Date(relatorioFiltro.inicio + "T12:00:00"));
+    var fimDia = inicioDoDia(new Date(relatorioFiltro.fim + "T12:00:00"));
+    if (fimDia < ini){ var tmp = ini; ini = fimDia; fimDia = tmp; }
+    return {inicio:ini, fim:somarDias(fimDia,1),
+            rotulo:"Período de " + dataCurta(ini) + " a " + dataCurta(fimDia)};
+  }
+  return {inicio:hoje, fim:somarDias(hoje,1), rotulo:"Hoje (" + dataCurta(hoje) + ")"};
+}
+function concluidosDoPeriodo(){
+  var per = periodoRelatorio();
+  return estado.pedidos.filter(function(p){
+    if (p.estado !== "concluido") return false;
+    var quando = p.concluidoEm || p.criadoEm;
+    return quando >= per.inicio.getTime() && quando < per.fim.getTime();
+  }).sort(function(a,b){
+    return (b.concluidoEm || b.criadoEm) - (a.concluidoEm || a.criadoEm);
+  });
+}
+function escolherPeriodo(tipo){
+  relatorioFiltro.tipo = tipo;
+  telaRelatorio();
+}
+function consultarPeriodoCustom(){
+  var ini = document.getElementById("rel-inicio");
+  var fim = document.getElementById("rel-fim");
+  if (!ini.value || !fim.value){ alert("Escolha a data inicial e a data final."); return; }
+  relatorioFiltro.inicio = ini.value;
+  relatorioFiltro.fim = fim.value;
+  relatorioFiltro.tipo = "custom";
+  telaRelatorio();
+}
+
 function telaRelatorio(){
-  var concluidos = estado.pedidos.filter(function(p){ return p.estado === "concluido"; });
+  var per = periodoRelatorio();
+  var concluidos = concluidosDoPeriodo();
   var total = concluidos.reduce(function(s,p){ return s + totalPedido(p); }, 0);
   var ticket = concluidos.length ? total / concluidos.length : 0;
   var ranking = {}, porMesa = {};
@@ -881,7 +973,22 @@ function telaRelatorio(){
     porMesa[p.mesa] = (porMesa[p.mesa] || 0) + totalPedido(p);
     p.itens.forEach(function(i){ ranking[i.nome] = (ranking[i.nome] || 0) + i.qtd; });
   });
-  var html = '<h2 class="titulo">📊 Relatório do dia</h2>' +
+  var hoje = inicioDoDia(new Date());
+  if (!relatorioFiltro.inicio) relatorioFiltro.inicio = dataInput(somarDias(hoje,-29));
+  if (!relatorioFiltro.fim) relatorioFiltro.fim = dataInput(hoje);
+  var atalhos = [["hoje","Hoje"],["ontem","Ontem"],["7","Últimos 7 dias"],
+                 ["30","Últimos 30 dias"],["60","Últimos 60 dias"]];
+  var html = '<h2 class="titulo">📊 Relatório</h2>' +
+    '<p class="nao-imprimir">Histórico guardado por pelo menos 60 dias. Escolha o período:</p>' +
+    '<div class="periodos nao-imprimir">' + atalhos.map(function(a){
+      return '<button class="periodo' + (relatorioFiltro.tipo === a[0] ? " sel" : "") +
+        '" onclick="escolherPeriodo(\'' + a[0] + '\')">' + a[1] + "</button>";
+    }).join("") + "</div>" +
+    '<div class="periodo-custom nao-imprimir">' +
+    '<label>De<input type="date" id="rel-inicio" value="' + esc(relatorioFiltro.inicio) + '"></label>' +
+    '<label>Até<input type="date" id="rel-fim" value="' + esc(relatorioFiltro.fim) + '"></label>' +
+    '<button class="acao" onclick="consultarPeriodoCustom()">🔎 Consultar período</button></div>' +
+    '<h3 class="categoria">' + esc(per.rotulo) + "</h3>" +
     '<div class="resumo">' +
     '<div class="caixa"><div class="valor">' + reais(total) + '</div><div class="rotulo">Total vendido</div></div>' +
     '<div class="caixa"><div class="valor">' + concluidos.length + '</div><div class="rotulo">Pedidos concluídos</div></div>' +
@@ -896,38 +1003,53 @@ function telaRelatorio(){
         return '<div class="linha-total"><span>Mesa ' + m + "</span><b>" + reais(porMesa[m]) + "</b></div>";
       }).join("") + "</div>";
   } else {
-    html += '<div class="vazio">Nenhum pedido concluído ainda hoje</div>';
+    html += '<div class="vazio">Nenhum pedido concluído neste período</div>';
   }
   html += concluidos.map(function(p){
+    var quando = p.concluidoEm || p.criadoEm;
     return '<div class="cartao"><div class="cab"><span>Pedido ' + p.numero + " — Mesa " + p.mesa +
-      "</span><span>" + hora(p.criadoEm) + " · " + reais(totalPedido(p)) + "</span></div>" +
+      "</span><span>" + dataCurta(quando) + " " + hora(quando) + " · " + reais(totalPedido(p)) + "</span></div>" +
       itensHtml(p) + "</div>";
   }).join("");
-  html += '<button class="acao" onclick="baixarCsv()">💾 Baixar relatório (CSV)</button> ' +
-    '<button class="acao vermelho" onclick="fecharDia()">🌙 Fechar o dia</button>';
+  var ultimoFechamento = estado.fechamentos && estado.fechamentos.length
+    ? Math.max.apply(null, estado.fechamentos) : null;
+  if (ultimoFechamento)
+    html += '<p class="nao-imprimir" style="margin-top:14px;color:#8a6d4f">Último fechamento do dia: ' +
+      dataCurta(ultimoFechamento) + " às " + hora(ultimoFechamento) + "</p>";
+  html += '<div class="nao-imprimir"><button class="acao" onclick="window.print()">🖨️ Imprimir período</button> ' +
+    '<button class="acao" onclick="baixarCsv()">💾 Baixar CSV do período</button> ' +
+    '<button class="acao vermelho" onclick="fecharDia()">🌙 Fechar o dia</button></div>';
   document.getElementById("tela-relatorio").innerHTML = html;
 }
 
 function baixarCsv(){
   sincronizarRemoto().then(function(){
-    var linhas = ["pedido;mesa;pratos;tipo;hora;total"];
-    estado.pedidos.filter(function(p){ return p.estado === "concluido"; }).forEach(function(p){
-      linhas.push([p.numero, p.mesa, p.pratos, p.tipo, hora(p.criadoEm),
+    var per = periodoRelatorio();
+    var linhas = ["pedido;mesa;pratos;tipo;data_conclusao;hora_conclusao;total"];
+    concluidosDoPeriodo().slice().reverse().forEach(function(p){
+      var quando = p.concluidoEm || p.criadoEm;
+      linhas.push([p.numero, p.mesa, p.pratos, p.tipo, dataCurta(quando), hora(quando),
                    totalPedido(p).toFixed(2).replace(".", ",")].join(";"));
     });
     var a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([linhas.join("\n")], {type:"text/csv"}));
-    a.download = "relatorio-restaurante.csv";
+    a.href = URL.createObjectURL(new Blob(["\ufeff" + linhas.join("\n")], {type:"text/csv;charset=utf-8"}));
+    a.download = "relatorio-" + dataInput(per.inicio) + "-a-" +
+      dataInput(somarDias(per.fim,-1)) + ".csv";
     a.click();
     URL.revokeObjectURL(a.href);
   });
 }
 
 function fecharDia(){
-  if (!confirm("Fechar o dia? Os pedidos concluídos saem do relatório. Pedidos abertos continuam.")) return;
+  if (!confirm("Fechar o dia?\n\nIsso só marca o fechamento de hoje. " +
+    "Os pedidos concluídos continuam guardados no histórico (pelo menos 60 dias) " +
+    "e consultáveis por período. Pedidos abertos continuam normalmente.")) return;
   executarAcao(function(){
-    estado.pedidos = estado.pedidos.filter(function(p){ return p.estado !== "concluido"; });
+    if (!estado.fechamentos) estado.fechamentos = [];
+    estado.fechamentos.push(Date.now());
     return true;
+  }).then(function(res){
+    if (res.ok) alert("🌙 Dia fechado! O histórico continua guardado pra consulta por período.");
   });
 }
 /* ---------- Navegação ---------- */
