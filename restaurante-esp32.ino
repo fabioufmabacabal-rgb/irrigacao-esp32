@@ -20,7 +20,9 @@
 //     POR MESA — um cartão por mesa, na ordem de chegada ("Mesa 1"
 //     com os churrascos dela, depois "Mesa 2"...), pra ele saber pra
 //     qual mesa está despachando. Cada cartão mostra a quantidade
-//     de pratos e os churrascos da mesa (só leitura) e tem UM botão
+//     de pratos e o pedido COMPLETO da mesa (só leitura): as carnes
+//     em destaque, na brasa, e também acompanhamentos, bebidas e
+//     demais itens. Tem UM botão
 //     só, "✔ Despachar pra cozinha": ficou pronto, ele clica, o
 //     cartão sai e a cozinha recebe o alerta "🔥
 //     Churrasco pronto — pode preparar o arroz!" (apita e pisca).
@@ -935,7 +937,9 @@ setInterval(atualizar, 3000);
 // Tela do churrasco: INDIVIDUALIZADA POR MESA — um cartão por mesa
 // (pedido pendente com carne da categoria CATEGORIA_CHURRASCO), na
 // ordem de chegada, um embaixo do outro, com a quantidade de
-// pratos e os churrascos da mesa listados (só leitura). Um botão
+// pratos e TODOS os itens do pedido listados (só leitura): carnes
+// em destaque e o restante (acompanhamentos, bebidas etc.) também
+// visível. Um botão
 // só por cartão, "✔ Despachar pra cozinha": ficou pronto o
 // churrasco daquela mesa, o churrasqueiro clica, o cartão sai da
 // tela dele e a cozinha recebe o alerta "🔥 Churrasco pronto —
@@ -967,9 +971,16 @@ const char PAGINA_CHURRASCO[] PROGMEM = R"HTML(
   .atrasado .mesa-sub .tempo{color:#e74c3c}
   .obs{background:#fff3cd;border:1px solid #f0d9a0;border-radius:8px;padding:8px 10px;font-size:16px;margin:8px 0}
   .itens{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+  .grupo-titulo{font-size:18px;font-weight:bold;margin-top:16px}
+  .grupo-titulo.brasa{color:#c0392b}
+  .grupo-titulo.restante{color:#666}
   .item-linha{display:flex;align-items:center;gap:12px;background:#fdf2e9;border:2px solid #f0d9b5;border-radius:10px;padding:12px 14px}
   .item-linha .qtd{font-size:24px;font-weight:bold;color:#e67e22;white-space:nowrap}
   .item-linha .carne{font-size:24px;font-weight:bold;color:#c0392b}
+  .item-linha.outro{background:#fafafa;border:1px solid #ddd;padding:9px 14px}
+  .item-linha.outro .qtd{font-size:20px;color:#666}
+  .item-linha .outro-nome{font-size:20px;color:#333}
+  .item-linha .categoria{font-size:14px;font-weight:bold;color:#999}
   .botao-despachar{width:100%;margin-top:14px;background:#27ae60;color:#fff;border:none;padding:18px;border-radius:12px;font-size:22px;font-weight:bold;cursor:pointer}
   .botao-despachar:active{background:#1e8449;transform:scale(.995)}
   .vazio{text-align:center;padding:70px 20px;font-size:24px;color:#aaa}
@@ -1006,7 +1017,7 @@ const char PAGINA_CHURRASCO[] PROGMEM = R"HTML(
   <h1>🔥 Churrasco — Fila da brasa</h1>
   <div class="contador" id="contador">0 mesas na fila</div>
 </header>
-<p class="aviso-som">Um cartão por mesa, por ordem de chegada. Ficou pronto o churrasco da mesa? Clica no botão "✔ Despachar pra cozinha" do cartão — ele sai da tela e a cozinha é avisada pra montar o pedido.</p>
+<p class="aviso-som">Um cartão por mesa, por ordem de chegada, com o pedido completo: as carnes em destaque na brasa e o restante do pedido logo abaixo. Ficou pronto o churrasco da mesa? Clica no botão "✔ Despachar pra cozinha" do cartão — ele sai da tela e a cozinha é avisada pra montar o pedido.</p>
 <div class="totais">
   <h2>🥩 Soma pra separar (carnes que ainda faltam)</h2>
   <div id="totais-conteudo"></div>
@@ -1087,10 +1098,16 @@ function itensChurrasco(p, categoria){
   return p.itens.filter(i => i.categoria === categoria);
 }
 
+function escHtml(s){
+  return String(s == null ? '' : s).replace(/[&<>"']/g, c =>
+    ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
 // Cartões individualizados por mesa: um cartão por pedido pendente
-// que ainda tem churrasco pra despachar, na ordem de chegada. Os
-// itens são só leitura (quantidade + nome) e cada cartão tem UM
-// botão só: "✔ Despachar pra cozinha".
+// que ainda tem churrasco pra despachar, na ordem de chegada. O
+// cartão mostra o pedido COMPLETO (só leitura): as carnes que
+// faltam em destaque e todos os demais itens também. Cada cartão
+// tem UM botão só: "✔ Despachar pra cozinha".
 function montarCartoes(pedidos, categoria){
   const cartoes = [];
   pedidos
@@ -1101,7 +1118,7 @@ function montarCartoes(pedidos, categoria){
       const itens = itensChurrasco(p, categoria)
         .map(item => ({nome: item.nome, falta: item.qtd - (item.despachado || 0)}))
         .filter(i => i.falta > 0);
-      if (itens.length) cartoes.push({pedido: p, itens: itens});
+      if (itens.length) cartoes.push({pedido: p, itens: itens, todos: p.itens});
     });
   return cartoes;
 }
@@ -1157,11 +1174,24 @@ async function atualizar(){
       const p = c.pedido;
       const atrasado = p.esperaSeg > 900; // mais de 15 min
       const novo = p.esperaSeg < 20;
-      const obs = p.obs ? '<div class="obs">📝 ' + p.obs + '</div>' : '';
-      const itens = c.itens.map(i =>
+      const obs = p.obs ? '<div class="obs">📝 ' + escHtml(p.obs) + '</div>' : '';
+      const carnes = c.itens.map(i =>
         '<div class="item-linha"><span class="qtd">' + i.falta + 'x</span>' +
-        '<span class="carne">' + i.nome + '</span></div>'
+        '<span class="carne">' + escHtml(i.nome) + '</span></div>'
       ).join('');
+      const restantes = c.todos.filter(i => i.categoria !== categoria);
+      const outros = restantes.map(i =>
+        '<div class="item-linha outro"><span class="qtd">' + i.qtd + 'x</span>' +
+        '<span class="outro-nome">' + escHtml(i.nome) + '</span>' +
+        (i.categoria ? '<span class="categoria">(' + escHtml(i.categoria) + ')</span>' : '') +
+        '</div>'
+      ).join('');
+      const itens = '<div class="grupo-titulo brasa">🔥 Na brasa</div>' +
+        '<div class="itens">' + carnes + '</div>' +
+        (restantes.length
+          ? '<div class="grupo-titulo restante">📋 Restante do pedido</div>' +
+            '<div class="itens">' + outros + '</div>'
+          : '');
       return '<div class="mesa-cartao' + (atrasado ? ' atrasado' : '') + (novo ? ' novo' : '') + '">' +
         '<div class="cabeca"><span class="posicao">' + (idx + 1) + 'º</span>' +
         '<div><div class="mesa-nome">Mesa ' + p.mesa + '</div>' +
@@ -1169,14 +1199,14 @@ async function atualizar(){
         '<div class="mesa-sub">' +
         ' · <span class="tempo">⏱️ ' + tempoTexto(p.esperaSeg) +
         '</span> · Pedido nº ' + p.numero + '</div></div></div>' +
-        obs + '<div class="itens">' + itens + '</div>' +
+        obs + itens +
         '<button class="botao-despachar" onclick="despacharMesa(' + p.numero + ')">✔ Despachar pra cozinha</button></div>';
     }).join('');
 
     document.getElementById('feitos').innerHTML = feitos.map(p =>
       '<div class="feito-item">🔥 Mesa ' + p.mesa + ' · 🍽️ ' + p.pratos +
       (p.pratos === 1 ? ' prato' : ' pratos') + ' (pedido nº ' + p.numero + '): ' +
-      itensChurrasco(p, categoria).map(i => i.qtd + 'x ' + i.nome).join(', ') +
+      p.itens.map(i => i.qtd + 'x ' + escHtml(i.nome)).join(', ') +
       ' — cozinha avisada</div>'
     ).join('');
   }catch(e){ /* sem conexão momentânea: tenta de novo no próximo ciclo */ }

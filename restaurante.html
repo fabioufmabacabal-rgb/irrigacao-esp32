@@ -53,6 +53,15 @@
   .selo{display:inline-block;padding:4px 12px;border-radius:999px;font-size:14px;font-weight:bold;color:#fff;background:#117a65}
   .selo.levar{background:#b7950b}
   .itens{margin:10px 0 4px 20px;font-size:18px;line-height:1.55}
+  .grupo-itens{margin-top:14px}
+  .grupo-itens h4{font-size:17px;margin-bottom:7px}
+  .grupo-itens.brasa h4{color:#922b21}
+  .grupo-itens.restante h4{color:#6b5540}
+  ul.itens-completos{list-style:none;margin:0}
+  ul.itens-completos li{border-radius:10px;padding:9px 12px;margin:6px 0;font-size:18px;line-height:1.35}
+  ul.itens-completos li.item-brasa{background:#fdedec;border:2px solid #e6b0aa;color:#922b21;font-weight:bold}
+  ul.itens-completos li.item-restante{background:#fff8f0;border:1px solid #ecd9c3}
+  ul.itens-completos .categoria-item{color:#8a6d4f;font-size:14px;font-weight:bold}
   .obs{color:#7d3c0a;font-style:italic;margin-top:8px;font-size:16px}
   .alerta{background:#f9e79f;border:2px solid #b7950b;border-radius:14px;padding:16px;font-size:19px;font-weight:bold;margin:14px 0;text-align:center}
   .acao{padding:15px 20px;font-size:18px;font-weight:bold;border:none;border-radius:12px;background:#1e8449;color:#fff;cursor:pointer;margin-top:12px}
@@ -455,6 +464,28 @@ function itensHtml(p){
     return "<li><b>" + i.qtd + "×</b> " + esc(i.nome) + "</li>";
   }).join("") + "</ul>" + (p.obs ? '<div class="obs">Obs.: ' + esc(p.obs) + "</div>" : "");
 }
+// Tela do churrasco: mostra o pedido COMPLETO. As carnes vão em
+// destaque no grupo "Na brasa" (trabalho do churrasqueiro) e todos
+// os demais itens — acompanhamentos, petiscos, bebidas etc. —
+// aparecem logo abaixo, com a categoria, pra ele enxergar o pedido
+// inteiro da mesa.
+function itensChurrascoHtml(p){
+  var carnes = p.itens.filter(function(i){ return i.categoria === "Churrasco"; });
+  var restantes = p.itens.filter(function(i){ return i.categoria !== "Churrasco"; });
+  var html = '<div class="grupo-itens brasa"><h4>🔥 Na brasa</h4>' +
+    '<ul class="itens-completos">' + carnes.map(function(i){
+      return '<li class="item-brasa"><b>' + i.qtd + "×</b> " + esc(i.nome) + "</li>";
+    }).join("") + "</ul></div>";
+  if (restantes.length){
+    html += '<div class="grupo-itens restante"><h4>📋 Restante do pedido</h4>' +
+      '<ul class="itens-completos">' + restantes.map(function(i){
+        return '<li class="item-restante"><b>' + i.qtd + "×</b> " + esc(i.nome) +
+          (i.categoria ? ' <span class="categoria-item">(' + esc(i.categoria) + ")</span>" : "") +
+          "</li>";
+      }).join("") + "</ul></div>";
+  }
+  return html;
+}
 
 /* ---------- Som (bip) ---------- */
 // O navegador só libera áudio depois que a pessoa toca na tela.
@@ -743,12 +774,9 @@ function telaChurrasco(){
         return '<div class="linha-total"><span>' + esc(n) + "</span><b>" + totais[n] + "</b></div>";
       }).join("") + "</div>";
     html += pendentes.map(function(p, i){
-      var carnes = p.itens.filter(function(x){ return x.categoria === "Churrasco"; });
       return '<div class="cartao"><div class="cab"><span>' + (i+1) + "º — Mesa " + p.mesa +
-        " · " + p.pratos + " prato(s)</span>" + seloTipo(p) + "</div>" +
-        '<ul class="itens">' + carnes.map(function(x){
-          return "<li><b>" + x.qtd + "×</b> " + esc(x.nome) + "</li>";
-        }).join("") + "</ul>" +
+        " · Pedido " + p.numero + " · " + p.pratos + " prato(s)</span>" + seloTipo(p) + "</div>" +
+        itensChurrascoHtml(p) +
         (p.obs ? '<div class="obs">Obs.: ' + esc(p.obs) + "</div>" : "") +
         '<button class="acao vermelho" onclick="despacharChurrasco(' + p.numero +
         ')">✔ Despachar pra cozinha</button></div>';
