@@ -177,6 +177,7 @@ function estadoPadrao(){
   return {
     cardapio: JSON.parse(JSON.stringify(CARDAPIO_PADRAO)),
     proximoNumero: 4,
+    geracao: agora,
     pedidos: [
       {numero:1, mesa:3, pratos:2, tipo:"local", obs:"Picanha ao ponto", estado:"pendente",
        churrascoFeito:false, criadoEm:agora-12*60000,
@@ -195,14 +196,130 @@ function estadoPadrao(){
   };
 }
 
-var estado;
-try {
-  estado = JSON.parse(localStorage.getItem(CHAVE)) || estadoPadrao();
-  if (!estado.cardapio || !estado.pedidos) estado = estadoPadrao();
-} catch (e) { estado = estadoPadrao(); }
+// Normaliza dados salvos por versões anteriores da página (ou dados
+// incompletos): estado do pedido inválido/ausente vira "pendente"
+// (nunca some da cozinha), número ausente/inválido ganha um número
+// novo, e o contador nunca repete número de pedido aberto.
+// Pedido válido nenhum é apagado aqui.
+function normalizarEstado(e){
+  if (!e || !Array.isArray(e.cardapio) || !Array.isArray(e.pedidos)) return null;
+  e.geracao = Number(e.geracao) || 0;
+  e.pedidos = e.pedidos.filter(function(p){ return p && typeof p === "object"; });
+  var maior = 0;
+  e.pedidos.forEach(function(p){
+    if (p.estado === "pronto-buscar") p.estado = "pronto";
+    if (["pendente","pronto","concluido"].indexOf(p.estado) < 0)
+      p.estado = p.pronto ? "concluido" : "pendente";
+    if (!Array.isArray(p.itens)) p.itens = [];
+    p.itens = p.itens.filter(function(i){ return i && typeof i === "object"; })
+      .map(function(i){
+        return {nome:String(i.nome || "Item"), qtd:Number(i.qtd) || 1,
+                preco:Number(i.preco) || 0, categoria:String(i.categoria || "")};
+      });
+    p.mesa = Number(p.mesa) || 0;
+    p.pratos = Number(p.pratos) || 1;
+    p.tipo = p.tipo === "levar" ? "levar" : "local";
+    p.obs = String(p.obs || "");
+    p.churrascoFeito = !!p.churrascoFeito;
+    if (p.churrascoFeito) p.temChurrasco = true;
+    if (!Number(p.criadoEm)) p.criadoEm = Date.now();
+    var n = Number(p.numero);
+    p.numero = (isFinite(n) && n > 0) ? Math.floor(n) : null;
+    if (p.numero && p.numero > maior) maior = p.numero;
+  });
+  var prox = Number(e.proximoNumero);
+  e.proximoNumero = (isFinite(prox) && prox >= 1) ? Math.floor(prox) : maior + 1;
+  // Contador nunca fica atrás de pedido aberto (senão o próximo
+  // pedido repete número). Com tudo concluído, o 1 do "zerar" fica.
+  e.pedidos.forEach(function(p){
+    if (p.estado !== "concluido" && p.numero && e.proximoNumero <= p.numero)
+      e.proximoNumero = p.numero + 1;
+  });
+  var abertos = {};
+  e.pedidos.forEach(function(p){
+    if (p.estado === "concluido"){
+      if (!p.numero) p.numero = e.proximoNumero++;
+      return;
+    }
+    if (!p.numero || abertos[p.numero]) p.numero = e.proximoNumero++;
+    abertos[p.numero] = true;
+  });
+  e.pedidos.forEach(function(p){
+    if (p.estado !== "concluido" && e.proximoNumero <= p.numero)
+      e.proximoNumero = p.numero + 1;
+  });
+  return e;
+}
 
+var ultimoSalvo = null;  // último conteúdo conhecido do localStorage
+function lerSalvo(chave){
+  try {
+    var raw = localStorage.getItem(chave);
+    if (!raw) return null;
+    var e = normalizarEstado(JSON.parse(raw));
+    if (e && chave === CHAVE) ultimoSalvo = raw;
+    return e;
+  } catch (err) { return null; }
+}
+
+var estado = lerSalvo(CHAVE);
+if (!estado){
+  // Migração: se esta versão ainda não salvou nada, aproveita os
+  // pedidos de uma versão anterior da página (chave antiga), já com
+  // o cardápio real atual. Se já existe dado desta versão, ele manda.
+  estado = lerSalvo("restaurante-esp32-v2") || lerSalvo("restaurante-esp32-v1");
+  if (estado) estado.cardapio = JSON.parse(JSON.stringify(CARDAPIO_PADRAO));
+  else estado = estadoPadrao();
+}
+
+// Salva e CONFERE relendo: se o navegador bloquear o armazenamento,
+// devolve false pra tela avisar, em vez de o pedido sumir em silêncio.
 function salvar(){
-  try { localStorage.setItem(CHAVE, JSON.stringify(estado)); } catch (e) {}
+  try {
+    var txt = JSON.stringify(estado);
+    localStorage.setItem(CHAVE, txt);
+    ultimoSalvo = localStorage.getItem(CHAVE);
+    return ultimoSalvo === txt;
+  } catch (e) { return false; }
+}
+
+// Relê o que está salvo antes de desenhar/mexer. Sem isto, uma aba
+// antiga/congelada no celular (que perdeu o evento "storage") mostra
+// a cozinha sem o pedido novo — e qualquer ação nela sobrescrevia o
+// salvamento e APAGAVA o pedido criado na outra aba.
+function recarregarSalvo(){
+  var raw;
+  try { raw = localStorage.getItem(CHAVE); } catch (e) { return false; }
+  if (!raw || raw === ultimoSalvo) return false;
+  var novo;
+  try { novo = normalizarEstado(JSON.parse(raw)); } catch (e) { return false; }
+  if (!novo) return false;
+  // Proteção extra: pedido aberto que esta aba conhece e o salvamento
+  // não tem (foi sobrescrito por uma aba velha) volta pra lista, em
+  // vez de sumir. "Restaurar dados de exemplo" troca a geração e
+  // desliga essa proteção, pra restauração valer de verdade.
+  var extras = [];
+  if ((estado.geracao || 0) === (novo.geracao || 0)){
+    var chaves = {};
+    novo.pedidos.forEach(function(p){ chaves[p.numero + "|" + p.criadoEm] = true; });
+    extras = estado.pedidos.filter(function(p){
+      return p.estado !== "concluido" && !chaves[p.numero + "|" + p.criadoEm];
+    });
+  }
+  estado = novo;
+  ultimoSalvo = raw;
+  if (extras.length){
+    extras.forEach(function(p){
+      var conflito = estado.pedidos.some(function(q){
+        return q.estado !== "concluido" && q.numero === p.numero;
+      });
+      if (conflito) p.numero = estado.proximoNumero++;
+      estado.pedidos.push(p);
+    });
+    estado = normalizarEstado(estado);
+    salvar();
+  }
+  return true;
 }
 function reais(v){ return "R$ " + Number(v).toFixed(2).replace(".", ","); }
 function esc(s){
@@ -410,18 +527,23 @@ function enviarPedido(){
     var i = estado.cardapio[idx];
     return {nome:i.nome, qtd:garcom.carrinho[idx], preco:i.preco, categoria:i.categoria};
   });
+  var mesa = garcom.mesa, pratos = garcom.pratos, tipo = garcom.tipo, obs = garcom.obs;
+  recarregarSalvo();  // numera pelo contador mais recente, sem sobrescrever outra aba
   var numero = estado.proximoNumero++;
   estado.pedidos.push({
-    numero:numero, mesa:garcom.mesa, pratos:garcom.pratos, tipo:garcom.tipo,
-    obs:garcom.obs, estado:"pendente", churrascoFeito:false,
+    numero:numero, mesa:mesa, pratos:pratos, tipo:tipo,
+    obs:obs, estado:"pendente", churrascoFeito:false,
     criadoEm:Date.now(), itens:itens
   });
-  salvar();
+  var salvou = salvar();
   garcom = {mesa:null, pratos:2, tipo:"local", carrinho:{}, obs:"",
-            msg:"✅ Pedido " + numero + " enviado pra cozinha!"};
+            msg: salvou
+              ? "✅ Pedido " + numero + " enviado pra cozinha!"
+              : "⚠️ Pedido " + numero + " criado, mas o navegador não deixou salvar. Não feche esta aba e avise a cozinha."};
   telaGarcom();
 }
 function retirei(numero){
+  recarregarSalvo();
   estado.pedidos.forEach(function(p){
     if (p.numero === numero && p.estado === "pronto") p.estado = "concluido";
   });
@@ -472,6 +594,7 @@ function telaCozinha(){
   document.getElementById("tela-cozinha").innerHTML = html;
 }
 function pedidoPronto(numero){
+  recarregarSalvo();
   estado.pedidos.forEach(function(p){
     if (p.numero === numero && p.estado === "pendente") p.estado = "pronto";
   });
@@ -513,6 +636,7 @@ function telaChurrasco(){
   document.getElementById("tela-churrasco").innerHTML = html;
 }
 function despacharChurrasco(numero){
+  recarregarSalvo();
   estado.pedidos.forEach(function(p){
     if (p.numero === numero && p.estado === "pendente"){ p.churrascoFeito = true; p.temChurrasco = true; }
   });
@@ -543,24 +667,29 @@ function telaAdmin(){
   document.getElementById("tela-admin").innerHTML = html;
 }
 function editarItem(idx, campo, valor){
+  recarregarSalvo();
   if (campo === "preco") estado.cardapio[idx].preco = Math.max(0, parseFloat(valor) || 0);
   else estado.cardapio[idx][campo] = valor;
   salvar();
 }
 function alternarItem(idx){
+  recarregarSalvo();
   estado.cardapio[idx].disponivel = !estado.cardapio[idx].disponivel;
   salvar(); telaAdmin();
 }
 function excluirItem(idx){
+  recarregarSalvo();
   estado.cardapio.splice(idx, 1);
   garcom.carrinho = {};
   salvar(); telaAdmin();
 }
 function adicionarItem(){
+  recarregarSalvo();
   estado.cardapio.push({nome:"Novo item", preco:10, categoria:"Pratos", disponivel:true});
   salvar(); telaAdmin();
 }
 function zerarContagem(){
+  recarregarSalvo();
   var abertos = estado.pedidos.filter(function(p){ return p.estado !== "concluido"; }).length;
   if (abertos){
     alert("Não dá pra zerar agora: há " + abertos + " pedido(s) aberto(s) (pendente ou aguardando retirada).\n" +
@@ -608,6 +737,7 @@ function telaImpressora(){
   document.getElementById("tela-impressora").innerHTML = html;
 }
 function excluirDaFilaImpressao(numero){
+  recarregarSalvo();
   if (!confirm("Excluir o pedido " + numero + " da fila de impressão?\nO pedido continua na cozinha e no relatório, só não imprime.")) return;
   estado.pedidos.forEach(function(p){
     if (p.numero === numero) p.impressaoExcluida = true;
@@ -615,6 +745,7 @@ function excluirDaFilaImpressao(numero){
   salvar(); desenhar();
 }
 function limparFilaImpressao(){
+  recarregarSalvo();
   var naFila = estado.pedidos.filter(function(p){ return !p.impressaoExcluida; });
   if (!naFila.length) return;
   if (!confirm("Limpar a fila de impressão?\n" + naFila.length + " ticket(s) saem da fila. Os pedidos continuam na cozinha e no relatório, só não imprimem.")) return;
@@ -659,6 +790,7 @@ function telaRelatorio(){
   document.getElementById("tela-relatorio").innerHTML = html;
 }
 function baixarCsv(){
+  recarregarSalvo();
   var linhas = ["pedido;mesa;pratos;tipo;hora;total"];
   estado.pedidos.filter(function(p){ return p.estado === "concluido"; }).forEach(function(p){
     linhas.push([p.numero, p.mesa, p.pratos, p.tipo, hora(p.criadoEm),
@@ -671,6 +803,7 @@ function baixarCsv(){
   URL.revokeObjectURL(a.href);
 }
 function fecharDia(){
+  recarregarSalvo();
   estado.pedidos = estado.pedidos.filter(function(p){ return p.estado !== "concluido"; });
   salvar(); desenhar();
 }
@@ -682,6 +815,7 @@ function telaAtual(){
   return TELAS.indexOf(h) >= 0 ? h : "inicio";
 }
 function desenhar(){
+  recarregarSalvo();
   var atual = telaAtual();
   TELAS.forEach(function(t){
     document.getElementById("tela-" + t).classList.toggle("oculto", t !== atual);
@@ -694,38 +828,51 @@ function desenhar(){
   atualizarOverlaySom();
 }
 window.addEventListener("hashchange", desenhar);
-window.addEventListener("storage", function(e){
-  if (e.key !== CHAVE) return;
-  var anterior = estado;
-  try { estado = JSON.parse(e.newValue) || estado; } catch (err) {}
-  // Bip nas outras abas/telas ao detectar a mudança relevante.
-  // O evento storage não dispara na aba que fez a ação, então
-  // quem agiu não ouve o próprio bip, e não há loop.
+
+// Bip quando outra aba/tela muda algo relevante. O evento storage
+// não dispara na aba que fez a ação, então quem agiu não ouve o
+// próprio bip, e não há loop.
+function detectarBip(anterior){
   try {
     var antes = {};
-    anterior.pedidos.forEach(function(p){ antes[p.numero] = p; });
+    anterior.pedidos.forEach(function(p){ antes[p.numero + "|" + p.criadoEm] = p; });
     var tela = telaAtual();
     var apitou = false;
     estado.pedidos.forEach(function(p){
-      var a = antes[p.numero];
+      var a = antes[p.numero + "|" + p.criadoEm];
       if (apitou) return;
       if (!a && p.estado === "pendente"){
-        // Pedido novo: avisa cozinha (e churrasco, se tiver carne)
         var temCarne = p.itens.some(function(i){ return i.categoria === "Churrasco"; });
         if (tela === "cozinha" || (tela === "churrasco" && temCarne)){
           apitar(880, 3); apitou = true;
         }
       } else if (a && !a.churrascoFeito && p.churrascoFeito && tela === "cozinha"){
-        // Churrasco despachado: cozinha prepara o arroz
         apitar(660, 2); apitou = true;
       } else if (a && a.estado === "pendente" && p.estado === "pronto" && tela === "garcom"){
-        // Pronto pra buscar: avisa o garçom
         apitar(1175, 3); apitou = true;
       }
     });
   } catch (err) {}
+}
+function sincronizarTela(){
+  var anterior = estado;
+  if (!recarregarSalvo()) return;
+  detectarBip(anterior);
+  guardarObs();
   desenhar();
+}
+window.addEventListener("storage", function(e){
+  if (e.key === CHAVE) sincronizarTela();
 });
+// Aba que volta do segundo plano/congelada no celular pode ter
+// perdido o evento storage: relê ao voltar e a cada 3 segundos,
+// igual às telas do ESP32.
+window.addEventListener("focus", sincronizarTela);
+window.addEventListener("pageshow", sincronizarTela);
+document.addEventListener("visibilitychange", function(){
+  if (!document.hidden) sincronizarTela();
+});
+setInterval(sincronizarTela, 3000);
 salvar();
 desenhar();
 </script>
